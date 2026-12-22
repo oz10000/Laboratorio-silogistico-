@@ -1,0 +1,68 @@
+# backtester.yml — DAPS Ω Laboratory Research Config
+# Optional. Defaults are in backtester.py.
+
+universe:
+  symbols: [BTC, ETH, SOL, XRP, DOGE, ADA, AVAX, LINK, BNB, LTC]
+  days: 30
+  timeframe: 1m
+  min_bars_required: 500
+
+costs:
+  commission_bps: 5.0
+  slippage_bps: 2.0
+  spread_bps: 2.0
+
+score:
+  weights:
+    momentum: 0.20
+    trend: 0.20
+    volume: 0.20
+    weakness: 0.20
+    structure: 0.20
+  lookbacks:
+    roc: [5, 15, 30]
+    ema_fast: 9
+    ema_mid: 21
+    ema_slow: 50
+    rsi: 14
+    macd: [12, 26, 9]
+    atr: 14
+    volume_ma: 20
+    vwap_ma: 20
+    high_low: 50
+  norm:
+    zscore_window: 500
+    zscore_min_periods: 100
+    tanh_scale: 0.7
+
+analysis:
+  score_bins: 10
+  horizons: [1, 5, 15, 30]
+  primary_horizon: 15
+  min_events_per_bin: 20
+
+trigger:
+  types: [threshold, slope, ema_cross]
+  thresholds: [55, 60, 65, 70, 75, 80]
+  slope_thresholds: [0.5, 1.0, 2.0]
+  ema_pairs: [[3, 10], [5, 14], [7, 21]]
+
+simulation:
+  tp_atr: 2.0
+  sl_atr: 1.5
+  be_atr: 1.0
+  max_hold_bars: 60
+  direction: both
+
+classification:
+  premium_special_composite_min: 0.85
+  premium_composite_min: 0.75
+  elite_composite_min: 0.65
+  high_quality_composite_min: 0.55
+  standard_composite_min: 0.45
+  experimental_composite_min: 0.35
+  low_confidence_composite_min: 0.25
+
+output:
+  directory: reports
+  formats: [txt]   # only TXT + ASCII (no CSV, no Excel, no DB)
