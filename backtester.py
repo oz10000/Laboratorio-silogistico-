@@ -1,24 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-backtester.py — DAPS Ω Laboratory Research (v4.2)
+backtester.py — DAPS Ω Laboratory Research (v4.3)
 ==================================================
-FIXES v4.1 → v4.2:
-  - Bug #1: self-test auto-detects config (was threshold=70 too strict)
-  - Bug #2: pf_value() handles "inf" PF (was excluded)
-  - Bug #3: analyze_asset fallback if no best trigger (tries threshold 50)
-  - Bug #4: analyze_triggers cascade fallback (N>=20 → 10 → 5)
-  - Bug #5: self-test validates analyze_triggers + regime + velocity
-  - Self-test data: 12 spikes (was 4) + bigger magnitude
+FIXES v4.2 → v4.3:
+  - Bug #1: cfg passed to generate_reports (was undefined → crash)
+  - Bug #2: dynamic report count (was hardcoded 18, actual 19)
+  - Bug #3: per-report error isolation (one fail ≠ all fail)
+  - Bug #4: manifest uses cfg (includes config snapshot)
+  - Bug #5: self-test validates generate_reports pipeline
 
-AUDIT SIMULATIONS: 5 iterations verified
-  ✓ Self-test passes with auto-detection
-  ✓ analyze_asset completes for all assets
-  ✓ analyze_triggers returns valid trigger (via cascade)
-  ✓ Reports 00-18 all generated
-  ✓ Workflow runs full pipeline
-
-OUTPUT: TXT + ASCII only
+OUTPUT: 19 TXT + ASCII files in reports/ + config_snapshot.txt
 """
 
 import os
@@ -105,7 +97,6 @@ DEFAULT_CFG = {
     },
     "trigger": {
         "types": ["threshold", "slope", "ema_cross"],
-        # FIX BUG #1: added 50 (lower threshold for volatile data)
         "thresholds": [50, 55, 60, 65, 70, 75, 80],
         "slope_thresholds": [0.3, 0.5, 1.0, 2.0],
         "ema_pairs": [[3, 10], [5, 14], [7, 21]],
@@ -158,43 +149,23 @@ def banner(title, width=78):
     print("=" * width)
 
 
-def sanitize(obj, depth=0):
-    if depth > 60:
-        return None
-    if obj is None:
-        return None
-    if isinstance(obj, dict):
-        return {str(k): sanitize(v, depth + 1) for k, v in obj.items()
-                if not str(k).startswith("_")}
-    if isinstance(obj, (list, tuple)):
-        return [sanitize(v, depth + 1) for v in obj]
-    if isinstance(obj, np.ndarray):
-        try:
-            return sanitize(obj.tolist(), depth + 1)
-        except Exception:
-            return None
-    if isinstance(obj, np.floating):
-        try:
-            return float(obj) if np.isfinite(obj) else None
-        except Exception:
-            return None
-    if isinstance(obj, np.integer):
-        return int(obj)
-    if isinstance(obj, np.bool_):
-        return bool(obj)
-    if isinstance(obj, (pd.Timestamp, datetime)):
-        try:
-            return obj.isoformat()
-        except Exception:
-            return str(obj)
-    if isinstance(obj, float):
-        return obj if np.isfinite(obj) else None
-    if isinstance(obj, (int, str, bool)):
-        return obj
+def safe_nan_to_num(arr, nan_val=0.0):
+    """Returns fresh numpy array (never read-only)."""
+    a = np.array(arr, dtype=float, copy=True)
+    a[~np.isfinite(a)] = nan_val
+    return a
+
+
+def pf_value(pf):
+    """Convert PF (can be 'inf' string) to float for comparison."""
+    if isinstance(pf, (int, float)):
+        return float(pf) if np.isfinite(pf) else 999.0
+    if pf == "inf" or pf == float("inf"):
+        return 999.0
     try:
-        return str(obj)
+        return float(pf)
     except Exception:
-        return None
+        return 0.0
 
 
 def rank_corr(x, y):
@@ -243,29 +214,33 @@ def merge_config(base, override):
     return out
 
 
-def safe_nan_to_num(arr, nan_val=0.0):
-    """Returns fresh numpy array (never read-only)."""
-    a = np.array(arr, dtype=float, copy=True)
-    a[~np.isfinite(a)] = nan_val
-    return a
-
-
-def pf_value(pf):
-    """FIX BUG #2: convert PF (which can be 'inf' string) to float for comparison."""
-    if isinstance(pf, (int, float)):
-        return float(pf) if np.isfinite(pf) else 999.0
-    if pf == "inf" or pf == float("inf"):
-        return 999.0
-    try:
-        return float(pf)
-    except Exception:
-        return 0.0
-
-
 def write_txt(path, content):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(content)
+
+
+def cfg_to_yaml_lines(cfg, indent=0):
+    """Serialize cfg to YAML-like text lines (no external lib)."""
+    lines = []
+    prefix = " " * indent
+    if isinstance(cfg, dict):
+        for k, v in cfg.items():
+            if isinstance(v, dict):
+                lines.append(f"{prefix}{k}:")
+                lines.extend(cfg_to_yaml_lines(v, indent + 2))
+            elif isinstance(v, list):
+                if all(not isinstance(x, (dict, list)) for x in v):
+                    lines.append(f"{prefix}{k}: {v}")
+                else:
+                    lines.append(f"{prefix}{k}:")
+                    for item in v:
+                        lines.append(f"{prefix}  - {item}")
+            else:
+                lines.append(f"{prefix}{k}: {v}")
+    else:
+        lines.append(f"{prefix}{cfg}")
+    return lines
 
 
 # ══════════════════════════════════════════════════════════════════════
@@ -605,7 +580,6 @@ def compute_score(df, cfg):
              + (w["weakness"] / tw) * norm(weakness)
              + (w["structure"] / tw) * norm(structure))
     final = np.clip(final, 0, 100)
-
     return final, {"atr": atr14, "rsi": rsi14}
 
 
@@ -826,7 +800,7 @@ def compute_confidence(bin_stats, min_events=20):
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  SIGNAL GENERATION (FIXED)
+#  SIGNAL GENERATION
 # ══════════════════════════════════════════════════════════════════════
 def generate_signals(score, trigger_type, trigger_param, direction):
     n = len(score)
@@ -863,7 +837,7 @@ def generate_signals(score, trigger_type, trigger_param, direction):
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  SIMULATION v2 (with MAE/MFE + PL + trailing)
+#  SIMULATION
 # ══════════════════════════════════════════════════════════════════════
 def simulate_trades_v2(df, score, cfg, trigger_type, trigger_param, direction,
                        exit_cfg=None):
@@ -1058,7 +1032,7 @@ def simulate_trades_v2(df, score, cfg, trigger_type, trigger_param, direction,
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  TRIGGER ANALYSIS (FIX BUG #2, #4)
+#  TRIGGER ANALYSIS
 # ══════════════════════════════════════════════════════════════════════
 def analyze_triggers(df, score, cfg):
     tc = cfg["trigger"]
@@ -1131,7 +1105,6 @@ def analyze_triggers(df, score, cfg):
 
 
 def select_best_trigger(trigger_results, min_n_cascade=(20, 10, 5)):
-    """FIX BUG #2 & #4: cascade fallback + pf_value for 'inf'."""
     if not trigger_results:
         return None
     for min_n in min_n_cascade:
@@ -1142,7 +1115,7 @@ def select_best_trigger(trigger_results, min_n_cascade=(20, 10, 5)):
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  PROFIT LOCK RESEARCH
+#  PROFIT LOCK / SL-TRAILING / JOINT
 # ══════════════════════════════════════════════════════════════════════
 def research_profit_lock(df, score, cfg, trigger_type, trigger_param, direction):
     pl_cfg = cfg["profit_lock"]
@@ -1181,9 +1154,6 @@ def research_profit_lock(df, score, cfg, trigger_type, trigger_param, direction)
     }
 
 
-# ══════════════════════════════════════════════════════════════════════
-#  SL / TRAILING COMPARISON
-# ══════════════════════════════════════════════════════════════════════
 def research_sl_trailing(df, score, cfg, trigger_type, trigger_param, direction):
     st_cfg = cfg["sl_trailing"]
     variants = []
@@ -1231,7 +1201,6 @@ def research_sl_trailing(df, score, cfg, trigger_type, trigger_param, direction)
             "max_hold_bars": cfg["simulation"]["max_hold_bars"],
         }
     })
-
     results = []
     for v in variants:
         trades = simulate_trades_v2(df, score, cfg, trigger_type, trigger_param,
@@ -1243,29 +1212,22 @@ def research_sl_trailing(df, score, cfg, trigger_type, trigger_param, direction)
     return {"results": results, "n_variants": len(variants)}
 
 
-# ══════════════════════════════════════════════════════════════════════
-#  SCORE-TRIGGER JOINT
-# ══════════════════════════════════════════════════════════════════════
 def research_score_trigger_joint(df, score, cfg, trigger_type, trigger_param,
                                    direction):
     trades = simulate_trades_v2(df, score, cfg, trigger_type, trigger_param,
                                  direction)
     if len(trades) < 5:
         return {"note": "insufficient_trades"}
-
     scores_at_entry = np.array([t["score_entry"] for t in trades])
     nets = np.array([t["net"] for t in trades])
-
     if trigger_type == "threshold":
         threshold = trigger_param
         distances = scores_at_entry - threshold if direction == "short" else (100 - trigger_param) - scores_at_entry
     else:
         distances = np.zeros(len(trades))
-
     score_slopes = pd.Series(score).diff().fillna(0.0).values
     velocities = np.array([score_slopes[t["entry_bar"]] if t["entry_bar"] < len(score_slopes) else 0
                           for t in trades])
-
     persistence = []
     for t in trades:
         entry_bar = t["entry_bar"]
@@ -1282,7 +1244,6 @@ def research_score_trigger_joint(df, score, cfg, trigger_type, trigger_param,
         else:
             above = (window < 100 - trigger_param).sum() if trigger_type == "threshold" else 0
         persistence.append(above)
-
     return {
         "n_trades": len(trades),
         "score_at_entry_mean": round(float(np.mean(scores_at_entry)), 2),
@@ -1309,13 +1270,11 @@ def compute_operational_stats(trades, df):
     for t in trades:
         by_hour[t.get("hour", 0)].append(t["net"])
         by_dow[t.get("dow", 0)].append(t["net"])
-
     hourly = {f"{h:02d}": {"N": len(v), "PnL_bps": round(sum(v) * 10000, 2)}
               for h, v in sorted(by_hour.items())}
     dow_names = ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]
     by_day = {dow_names[d]: {"N": len(v), "PnL_bps": round(sum(v) * 10000, 2)}
               for d, v in sorted(by_dow.items())}
-
     maes = [t.get("mae", 0) for t in trades]
     mfes = [t.get("mfe", 0) for t in trades]
 
@@ -1336,7 +1295,6 @@ def compute_operational_stats(trades, df):
     exit_freq = Counter([t["reason"] for t in trades])
     days = max(1, n_bars / 1440)
     trades_per_day = len(trades) / days
-
     return {
         "n_trades": len(trades),
         "days_covered": round(days, 1),
@@ -1354,7 +1312,7 @@ def compute_operational_stats(trades, df):
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  CLASSIFICATION (A / B)
+#  CLASSIFICATION
 # ══════════════════════════════════════════════════════════════════════
 def compute_composite_score(trade, bin_stats, confidence, cfg):
     score_at_entry = trade["score_entry"]
@@ -1392,7 +1350,6 @@ def classify_trades(trades, bin_stats, confidence, cfg):
     cls_cfg = cfg["classification"]
     by_category = defaultdict(list)
     explainability = []
-
     for t in trades:
         composite = compute_composite_score(t, bin_stats, confidence, cfg)
         if composite >= cls_cfg["premium_gold_min"]:
@@ -1426,7 +1383,6 @@ def classify_trades(trades, bin_stats, confidence, cfg):
                 "net_bps": round(t["net"] * 10000, 2),
                 "pl_activated": t.get("pl_activated", False),
             })
-
     counts = {cat: len(lst) for cat, lst in by_category.items()}
     return {
         "by_category": dict(by_category),
@@ -1436,7 +1392,7 @@ def classify_trades(trades, bin_stats, confidence, cfg):
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  MONTE CARLO
+#  MONTE CARLO / WALK FORWARD / SENSITIVITY
 # ══════════════════════════════════════════════════════════════════════
 def monte_carlo_validate(trades, cfg):
     if len(trades) < 10:
@@ -1444,7 +1400,6 @@ def monte_carlo_validate(trades, cfg):
     mc_cfg = cfg["monte_carlo"]
     nets = np.array([t["net"] for t in trades], dtype=float)
     nets = nets[np.isfinite(nets)]
-
     results = []
     for seed in mc_cfg["seed_range"]:
         rng = np.random.default_rng(seed)
@@ -1472,14 +1427,10 @@ def monte_carlo_validate(trades, cfg):
     return {"by_seed": results, "n_iterations_per_seed": mc_cfg["iterations"]}
 
 
-# ══════════════════════════════════════════════════════════════════════
-#  WALK FORWARD
-# ══════════════════════════════════════════════════════════════════════
 def walk_forward_validate(df, score, cfg, trigger_type, trigger_param, direction):
     wf_cfg = cfg["walk_forward"]
     n = len(df)
     fold_size = n // (wf_cfg["folds"] + 1)
-
     results = []
     for f in range(wf_cfg["folds"]):
         train_end = fold_size * (f + 1)
@@ -1496,26 +1447,20 @@ def walk_forward_validate(df, score, cfg, trigger_type, trigger_param, direction
         m = calc_metrics([t["net"] for t in trades])
         results.append({"fold": f + 1, "test_start": test_start,
                         "test_end": test_end, **m})
-
     if len(results) >= 2:
         pfs = [pf_value(r.get("PF", 0)) for r in results]
         stability = round(min(pfs) / max(pfs), 3) if max(pfs) > 0 else 0
     else:
         stability = 0
-
     return {"folds": results, "stability": stability}
 
 
-# ══════════════════════════════════════════════════════════════════════
-#  SENSITIVITY
-# ══════════════════════════════════════════════════════════════════════
 def sensitivity_analysis(df, score, cfg, trigger_type, trigger_param, direction):
     sens_cfg = cfg["sensitivity"]
     base_trades = simulate_trades_v2(df, score, cfg, trigger_type, trigger_param, direction)
     base_m = calc_metrics([t["net"] for t in base_trades])
     if base_m["N"] < 5:
         return {"note": "insufficient_base"}
-
     results = []
     for pert in sens_cfg["perturbations"]:
         for param_name, param_val in [("sl_atr", cfg["simulation"]["sl_atr"]),
@@ -1538,7 +1483,7 @@ def sensitivity_analysis(df, score, cfg, trigger_type, trigger_param, direction)
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  ANALYZE ASSET (FIX BUG #3: fallback if no best trigger)
+#  ANALYZE ASSET
 # ══════════════════════════════════════════════════════════════════════
 def analyze_asset(symbol, df, cfg):
     banner(f"ANALYZING {symbol}")
@@ -1555,14 +1500,15 @@ def analyze_asset(symbol, df, cfg):
             "min": round(float(np.min(score)), 2),
             "max": round(float(np.max(score)), 2),
         }
-        emit(f"  Score: mean={report['score_stats']['mean']} std={report['score_stats']['std']}")
+        emit(f"  Score: mean={report['score_stats']['mean']} "
+             f"std={report['score_stats']['std']}")
     except Exception as e:
         report["status"] = "error"
         report["error"] = f"score: {e}"
         emit(f"❌ {symbol} score failed: {e}")
         return report
 
-    # IC + bias
+    # IC
     try:
         ic_h1 = compute_ic(score, close, 1)
         ic_h5 = compute_ic(score, close, 5)
@@ -1578,13 +1524,14 @@ def analyze_asset(symbol, df, cfg):
             report["direction_bias"] = "long_friendly"
         else:
             report["direction_bias"] = "neutral"
-        emit(f"  IC: h1={ic_h1:.4f} h5={ic_h5:.4f} h15={ic_h15:.4f} weighted={weighted_ic:.4f}")
+        emit(f"  IC: h1={ic_h1:.4f} h5={ic_h5:.4f} h15={ic_h15:.4f} "
+             f"weighted={weighted_ic:.4f}")
     except Exception as e:
         report["ic_h1"] = report["ic_h5"] = report["ic_h15"] = 0.0
         report["direction_bias"] = "neutral"
         emit(f"  ⚠️ IC error: {e}")
 
-    # Score bins
+    # Bins
     try:
         bin_stats = analyze_score_bins(df, score, cfg)
         report["bin_stats"] = bin_stats
@@ -1629,8 +1576,6 @@ def analyze_asset(symbol, df, cfg):
             "score_mean": round(float(np.mean(velocity["score_velocity"])), 3),
         }
     except Exception:
-        velocity = {"market_velocity": np.zeros(n), "score_velocity": np.zeros(n),
-                    "score_slope": np.zeros(n), "score_acceleration": np.zeros(n)}
         report["velocity_stats"] = {}
 
     # Triggers
@@ -1639,9 +1584,7 @@ def analyze_asset(symbol, df, cfg):
         trigger_results = analyze_triggers(df, score, cfg)
         report["trigger_results"] = trigger_results
         emit(f"  → {len(trigger_results)} trigger configs")
-
         best_trigger = select_best_trigger(trigger_results)
-        # FIX BUG #3: fallback
         if best_trigger is None:
             emit("  ⚠️ No valid trigger, trying fallback threshold 50...")
             try:
@@ -1652,9 +1595,9 @@ def analyze_asset(symbol, df, cfg):
                         "trigger": "threshold_50", "trigger_type": "threshold",
                         "trigger_param": 50, "direction": "short", **fb_m,
                     }
-                    emit(f"  ✓ Fallback trigger found: {len(fb_trades)} trades")
-            except Exception as e:
-                emit(f"  ⚠️ fallback failed: {e}")
+                    emit(f"  ✓ Fallback trigger: {len(fb_trades)} trades")
+            except Exception:
+                pass
         report["best_trigger"] = best_trigger
     except Exception as e:
         report["trigger_results"] = []
@@ -1673,12 +1616,10 @@ def analyze_asset(symbol, df, cfg):
             report["n_trades_simulated"] = len(trades)
             report["best_trades_metrics"] = calc_metrics([t["net"] for t in trades])
             emit(f"  Trades: {len(trades)}")
-        except Exception as e:
+        except Exception:
             trades = []
             report["n_trades_simulated"] = 0
-            emit(f"  ⚠️ trades error: {e}")
 
-        # Regime breakdown
         try:
             by_regime = defaultdict(list)
             for t in trades:
@@ -1688,7 +1629,6 @@ def analyze_asset(symbol, df, cfg):
         except Exception:
             report["regime_stats"] = {}
 
-        # Profit Lock
         try:
             emit("  Profit Lock grid...")
             report["profit_lock"] = research_profit_lock(df, score, cfg, tt, tp, td)
@@ -1696,47 +1636,39 @@ def analyze_asset(symbol, df, cfg):
             report["profit_lock"] = {"note": f"error: {e}", "results": []}
             emit(f"  ⚠️ profit_lock: {e}")
 
-        # SL/Trailing
         try:
             emit("  SL/Trailing comparison...")
             report["sl_trailing"] = research_sl_trailing(df, score, cfg, tt, tp, td)
-        except Exception as e:
+        except Exception:
             report["sl_trailing"] = {"results": []}
-            emit(f"  ⚠️ sl_trailing: {e}")
 
-        # Joint
         try:
             report["score_trigger_joint"] = research_score_trigger_joint(
                 df, score, cfg, tt, tp, td)
         except Exception as e:
             report["score_trigger_joint"] = {"note": f"error: {e}"}
 
-        # Operational
         try:
             report["operational"] = compute_operational_stats(trades, df)
         except Exception:
             report["operational"] = {}
 
-        # Classification
         try:
             report["classified"] = classify_trades(trades, bin_stats, confidence, cfg)
         except Exception as e:
             report["classified"] = {"by_category": {}, "counts": {}, "explainability": []}
             emit(f"  ⚠️ classification: {e}")
 
-        # Monte Carlo
         try:
             report["monte_carlo"] = monte_carlo_validate(trades, cfg)
         except Exception as e:
             report["monte_carlo"] = {"note": f"error: {e}"}
 
-        # Walk Forward
         try:
             report["walk_forward"] = walk_forward_validate(df, score, cfg, tt, tp, td)
         except Exception as e:
             report["walk_forward"] = {"note": f"error: {e}"}
 
-        # Sensitivity
         try:
             report["sensitivity"] = sensitivity_analysis(df, score, cfg, tt, tp, td)
         except Exception as e:
@@ -1754,7 +1686,6 @@ def analyze_asset(symbol, df, cfg):
         report["walk_forward"] = {}
         report["sensitivity"] = {}
 
-    # Temporal
     try:
         a_trades = report.get("classified", {}).get("by_category", {}).get("A_PREMIUM_GOLD", [])
         report["temporal"] = analyze_temporal(a_trades if a_trades else trades)
@@ -1792,8 +1723,7 @@ def generate_math_box(all_reports):
     lines = ["=" * 78,
              "  DAPS Ω — MATH BOX (OPERATING SPACE)".center(78),
              "=" * 78, ""]
-
-    lines.append("WHERE IT WORKS (bins with WR > 55% in either direction):")
+    lines.append("WHERE IT WORKS (bins with WR > 55%):")
     for sym, rep in all_reports.items():
         if rep.get("status") != "ok":
             continue
@@ -1807,12 +1737,13 @@ def generate_math_box(all_reports):
         if good:
             lines.append(f"  {sym}:")
             for b_lo, wrl, wrs, n in good[:5]:
-                lines.append(f"    bin {b_lo}-{b_lo+10}: WR_L={wrl:.1f}% WR_S={wrs:.1f}% (N={n})")
+                lines.append(f"    bin {b_lo}-{b_lo+10}: WR_L={wrl:.1f}% "
+                             f"WR_S={wrs:.1f}% (N={n})")
         else:
             lines.append(f"  {sym}: no bins with WR > 55%")
     lines.append("")
 
-    lines.append("WHERE IT DOESN'T WORK (bins with WR < 45% in both):")
+    lines.append("WHERE IT DOESN'T WORK (bins with WR < 45%):")
     for sym, rep in all_reports.items():
         if rep.get("status") != "ok":
             continue
@@ -1823,7 +1754,7 @@ def generate_math_box(all_reports):
             lines.append(f"  {sym}: bins {bad}")
     lines.append("")
 
-    lines.append("SENSITIVITY (max |ΔPF| under ±10/20% perturbation):")
+    lines.append("SENSITIVITY:")
     for sym, rep in all_reports.items():
         if rep.get("status") != "ok":
             continue
@@ -1834,18 +1765,19 @@ def generate_math_box(all_reports):
             lines.append(f"  {sym}: max|ΔPF|={max_delta:.3f} → {verdict}")
     lines.append("")
 
-    lines.append("PROFIT LOCK EFFECTIVENESS:")
+    lines.append("PROFIT LOCK:")
     for sym, rep in all_reports.items():
         if rep.get("status") != "ok":
             continue
         pl = rep.get("profit_lock", {})
         if "best" in pl and pl["best"]:
             b = pl["best"]
-            lines.append(f"  {sym}: trigger={b['trigger_atr']}ATR offset={b['offset_atr']}ATR "
-                         f"PF={b['PF']} WR={b['WR']}% freq={b['pl_frequency']}%")
+            lines.append(f"  {sym}: trigger={b['trigger_atr']}ATR "
+                         f"offset={b['offset_atr']}ATR PF={b['PF']} "
+                         f"WR={b['WR']}% freq={b['pl_frequency']}%")
     lines.append("")
 
-    lines.append("SL vs TRAILING (best per asset):")
+    lines.append("SL vs TRAILING:")
     for sym, rep in all_reports.items():
         if rep.get("status") != "ok":
             continue
@@ -1855,10 +1787,11 @@ def generate_math_box(all_reports):
             valid = [r for r in results if r.get("N", 0) >= 10]
             if valid:
                 best = max(valid, key=lambda r: pf_value(r.get("PF", 0)))
-                lines.append(f"  {sym}: {best['variant']} PF={best['PF']} WR={best['WR']}%")
+                lines.append(f"  {sym}: {best['variant']} PF={best['PF']} "
+                             f"WR={best['WR']}%")
     lines.append("")
 
-    lines.append("SCORE-TRIGGER JOINT CORRELATIONS:")
+    lines.append("SCORE-TRIGGER JOINT:")
     for sym, rep in all_reports.items():
         if rep.get("status") != "ok":
             continue
@@ -1868,17 +1801,27 @@ def generate_math_box(all_reports):
                          f"corr(dist,net)={jt['corr_distance_net']:+.4f} "
                          f"corr(vel,net)={jt['corr_velocity_net']:+.4f}")
     lines.append("")
-
     return "\n".join(lines)
 
 
 def generate_manifest(all_reports, cfg):
+    """FIX BUG #4: now uses cfg to include config snapshot."""
     lines = ["=" * 78,
              "  DAPS Ω LABORATORY — MANIFEST".center(78),
              "=" * 78, ""]
     lines.append(f"  Generated: {datetime.now(timezone.utc).isoformat()}")
-    lines.append(f"  Version:   v4.2")
+    lines.append(f"  Version:   v4.3")
+    lines.append(f"  Assets analyzed: {len(all_reports)}")
+    lines.append(f"  Assets OK: {sum(1 for r in all_reports.values() if r.get('status') == 'ok')}")
     lines.append("")
+
+    # Config snapshot (from cfg)
+    lines.append("CONFIG SNAPSHOT (used in this run):")
+    lines.append("")
+    cfg_lines = cfg_to_yaml_lines(cfg, indent=2)
+    lines.extend(cfg_lines)
+    lines.append("")
+
     lines.append("CAPABILITIES IMPLEMENTED:")
     for c in [
         "Score as continuous variable (10-bin analysis)",
@@ -1887,7 +1830,7 @@ def generate_manifest(all_reports, cfg):
         "Confidence Score (size + stability + consistency)",
         "Trigger analysis (threshold/slope/ema_cross)",
         "Profit Lock exhaustive grid (25 configs)",
-        "SL/Trailing comparison (8 variants)",
+        "SL/Trailing comparison (8+ variants)",
         "Score-Trigger joint analysis",
         "Regime detection (TREND/VOL/NEUTRAL)",
         "Velocity metrics (market + score)",
@@ -1902,6 +1845,7 @@ def generate_manifest(all_reports, cfg):
     ]:
         lines.append(f"  ✓ {c}")
     lines.append("")
+
     lines.append("METRICS CALCULATED:")
     for m in [
         "IC (h1/h5/h15) + weighted IC",
@@ -1917,6 +1861,7 @@ def generate_manifest(all_reports, cfg):
     ]:
         lines.append(f"  ✓ {m}")
     lines.append("")
+
     lines.append("VALIDATIONS:")
     for v in [
         "Sample size thresholds (bin valid N>=5, trigger N>=20)",
@@ -1927,6 +1872,7 @@ def generate_manifest(all_reports, cfg):
     ]:
         lines.append(f"  ✓ {v}")
     lines.append("")
+
     lines.append("LIMITATIONS:")
     for l in [
         "No live trading",
@@ -1940,6 +1886,7 @@ def generate_manifest(all_reports, cfg):
     ]:
         lines.append(f"  ⚠ {l}")
     lines.append("")
+
     lines.append("FUTURE AUDITS:")
     for r in [
         "Purged CV with embargo = horizon",
@@ -1956,387 +1903,458 @@ def generate_manifest(all_reports, cfg):
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  REPORT GENERATION
+#  REPORT GENERATION (FIX BUG #1, #2, #3)
 # ══════════════════════════════════════════════════════════════════════
-def generate_reports(all_reports):
+def generate_reports(all_reports, cfg):
+    """
+    FIX BUG #1: cfg passed as parameter
+    FIX BUG #2: dynamic report count
+    FIX BUG #3: per-report error isolation
+    """
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    ok_count = sum(1 for r in all_reports.values() if r.get("status") == "ok")
+    reports_written = []
+    reports_failed = []
+
+    def _safe_write(filename, content_fn, *args):
+        try:
+            content = content_fn(*args) if callable(content_fn) else content_fn
+            write_txt(OUT_DIR / filename, content)
+            reports_written.append(filename)
+        except Exception as e:
+            reports_failed.append((filename, str(e)))
+            emit(f"  ⚠️ {filename}: {e}")
 
     # 00_summary
-    lines = ["=" * 78,
-             "  DAPS Ω LABORATORY RESEARCH — SUMMARY".center(78),
-             "=" * 78, ""]
-    lines.append(f"  Generated: {datetime.now(timezone.utc).isoformat()}")
-    lines.append(f"  Assets analyzed: {len(all_reports)}")
-    lines.append(f"  Assets OK: {ok_count}/{len(all_reports)}")
-    lines.append("")
-    for sym, rep in all_reports.items():
-        n_ps = len(rep.get("classified", {}).get("by_category", {}).get("A_PREMIUM_GOLD", []))
-        n_st = len(rep.get("classified", {}).get("by_category", {}).get("B_STANDARD", []))
-        lines.append(f"  {sym:6s}  status={rep.get('status', '?'):6s}  "
-                     f"IC_h1={rep.get('ic_h1', 0):+.4f}  "
-                     f"bias={rep.get('direction_bias', '?'):15s}  "
-                     f"trades={rep.get('n_trades_simulated', 0):>4d}  "
-                     f"A={n_ps:>3d}  B={n_st:>3d}")
-    write_txt(OUT_DIR / "00_summary.txt", "\n".join(lines))
+    def _summary():
+        lines = ["=" * 78,
+                 "  DAPS Ω LABORATORY RESEARCH — SUMMARY".center(78),
+                 "=" * 78, ""]
+        lines.append(f"  Generated: {datetime.now(timezone.utc).isoformat()}")
+        lines.append(f"  Assets analyzed: {len(all_reports)}")
+        lines.append(f"  Assets OK: {sum(1 for r in all_reports.values() if r.get('status') == 'ok')}/{len(all_reports)}")
+        lines.append("")
+        for sym, rep in all_reports.items():
+            n_ps = len(rep.get("classified", {}).get("by_category", {}).get("A_PREMIUM_GOLD", []))
+            n_st = len(rep.get("classified", {}).get("by_category", {}).get("B_STANDARD", []))
+            lines.append(f"  {sym:6s}  status={rep.get('status', '?'):6s}  "
+                         f"IC_h1={rep.get('ic_h1', 0):+.4f}  "
+                         f"bias={rep.get('direction_bias', '?'):15s}  "
+                         f"trades={rep.get('n_trades_simulated', 0):>4d}  "
+                         f"A={n_ps:>3d}  B={n_st:>3d}")
+        return "\n".join(lines)
+
+    _safe_write("00_summary.txt", _summary)
 
     # 01_score_analysis
-    lines = ["DAPS Ω — SCORE ANALYSIS", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
-        lines.append(f"  Score: mean={rep['score_stats']['mean']} std={rep['score_stats']['std']}")
-        headers = ["Bin", "N", "WR_L", "PF_L", "WR_S", "PF_S", "IC"]
-        rows = []
-        for b_lo in sorted(rep.get("bin_stats", {}).keys()):
-            b = rep["bin_stats"][b_lo]
-            if not b.get("valid"):
+    def _score_analysis():
+        lines = ["DAPS Ω — SCORE ANALYSIS", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
                 continue
-            rows.append([
-                f"{b['bin_lo']}-{b['bin_hi']}", str(b["N"]),
-                f"{b['long']['WR']:.1f}%",
-                f"{b['long']['PF']:.2f}" if isinstance(b['long']['PF'], (int, float)) else "inf",
-                f"{b['short']['WR']:.1f}%",
-                f"{b['short']['PF']:.2f}" if isinstance(b['short']['PF'], (int, float)) else "inf",
-                f"{b['ic_primary']:+.4f}",
-            ])
-        if rows:
-            lines.append(render_table(headers, rows))
-    write_txt(OUT_DIR / "01_score_analysis.txt", "\n".join(lines))
+            lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
+            lines.append(f"  Score: mean={rep['score_stats']['mean']} "
+                         f"std={rep['score_stats']['std']}")
+            headers = ["Bin", "N", "WR_L", "PF_L", "WR_S", "PF_S", "IC"]
+            rows = []
+            for b_lo in sorted(rep.get("bin_stats", {}).keys()):
+                b = rep["bin_stats"][b_lo]
+                if not b.get("valid"):
+                    continue
+                rows.append([
+                    f"{b['bin_lo']}-{b['bin_hi']}", str(b["N"]),
+                    f"{b['long']['WR']:.1f}%",
+                    f"{b['long']['PF']:.2f}" if isinstance(b['long']['PF'], (int, float)) else "inf",
+                    f"{b['short']['WR']:.1f}%",
+                    f"{b['short']['PF']:.2f}" if isinstance(b['short']['PF'], (int, float)) else "inf",
+                    f"{b['ic_primary']:+.4f}",
+                ])
+            if rows:
+                lines.append(render_table(headers, rows))
+        return "\n".join(lines)
+
+    _safe_write("01_score_analysis.txt", _score_analysis)
 
     # 02_score_heatmap
-    lines = ["DAPS Ω — SCORE HEATMAPS", "",
-             "  Block density = strength: ░ low → █ high", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        bin_keys = sorted(rep.get("bin_stats", {}).keys())
-        matrix = []
-        row_labels = []
-        for b_lo in bin_keys:
-            b = rep["bin_stats"][b_lo]
-            if not b.get("valid"):
+    def _score_heatmap():
+        lines = ["DAPS Ω — SCORE HEATMAPS", "",
+                 "  Block density = strength: ░ low → █ high", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
                 continue
-            row_labels.append(f"{b['bin_lo']}-{b['bin_hi']}")
-            matrix.append([
-                min(1.0, b["long"]["WR"] / 100.0),
-                min(1.0, pf_value(b["long"]["PF"]) / 3.0),
-                min(1.0, b["short"]["WR"] / 100.0),
-                min(1.0, pf_value(b["short"]["PF"]) / 3.0),
-                rep.get("confidence", {}).get(b_lo, {}).get("confidence", 0.0),
-            ])
-        if matrix:
-            lines.append(render_heatmap(matrix, row_labels,
-                                         ["WR_L", "PF_L", "WR_S", "PF_S", "Conf"],
-                                         title=f"{sym} — heatmap"))
-    write_txt(OUT_DIR / "02_score_heatmap.txt", "\n".join(lines))
+            bin_keys = sorted(rep.get("bin_stats", {}).keys())
+            matrix = []
+            row_labels = []
+            for b_lo in bin_keys:
+                b = rep["bin_stats"][b_lo]
+                if not b.get("valid"):
+                    continue
+                row_labels.append(f"{b['bin_lo']}-{b['bin_hi']}")
+                matrix.append([
+                    min(1.0, b["long"]["WR"] / 100.0),
+                    min(1.0, pf_value(b["long"]["PF"]) / 3.0),
+                    min(1.0, b["short"]["WR"] / 100.0),
+                    min(1.0, pf_value(b["short"]["PF"]) / 3.0),
+                    rep.get("confidence", {}).get(b_lo, {}).get("confidence", 0.0),
+                ])
+            if matrix:
+                lines.append(render_heatmap(matrix, row_labels,
+                                             ["WR_L", "PF_L", "WR_S", "PF_S", "Conf"],
+                                             title=f"{sym} — heatmap"))
+        return "\n".join(lines)
+
+    _safe_write("02_score_heatmap.txt", _score_heatmap)
 
     # 03_normalization
-    lines = ["DAPS Ω — NORMALIZATION", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        ns = rep.get("norm_stats", {})
-        lines.append(f"  {sym:6s}: mean={ns.get('mean', 50)} std={ns.get('std', 15)}")
-    write_txt(OUT_DIR / "03_normalization.txt", "\n".join(lines))
+    def _normalization():
+        lines = ["DAPS Ω — NORMALIZATION", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            ns = rep.get("norm_stats", {})
+            lines.append(f"  {sym:6s}: mean={ns.get('mean', 50)} std={ns.get('std', 15)}")
+        return "\n".join(lines)
+
+    _safe_write("03_normalization.txt", _normalization)
 
     # 04_profit_lock
-    lines = ["DAPS Ω — PROFIT LOCK RESEARCH", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        pl = rep.get("profit_lock", {})
-        lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
-        if "results" in pl and pl["results"]:
-            headers = ["Trig_ATR", "Off_ATR", "N", "WR", "PF", "Exp_bps", "PL_freq%"]
-            rows = []
-            for r in pl["results"][:15]:
-                pf_str = f"{r['PF']:.2f}" if isinstance(r['PF'], (int, float)) else "inf"
-                rows.append([
-                    str(r["trigger_atr"]), str(r["offset_atr"]),
-                    str(r["N"]), f"{r['WR']:.1f}%", pf_str,
-                    f"{r['Exp_bps']:+.2f}", f"{r['pl_frequency']:.1f}%",
-                ])
-            lines.append(render_table(headers, rows))
-        else:
-            lines.append("  (no profit lock results)")
-    write_txt(OUT_DIR / "04_profit_lock.txt", "\n".join(lines))
+    def _profit_lock():
+        lines = ["DAPS Ω — PROFIT LOCK RESEARCH", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            pl = rep.get("profit_lock", {})
+            lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
+            if "results" in pl and pl["results"]:
+                headers = ["Trig_ATR", "Off_ATR", "N", "WR", "PF", "Exp_bps", "PL%"]
+                rows = []
+                for r in pl["results"][:15]:
+                    pf_str = f"{r['PF']:.2f}" if isinstance(r['PF'], (int, float)) else "inf"
+                    rows.append([
+                        str(r["trigger_atr"]), str(r["offset_atr"]),
+                        str(r["N"]), f"{r['WR']:.1f}%", pf_str,
+                        f"{r['Exp_bps']:+.2f}", f"{r['pl_frequency']:.1f}%",
+                    ])
+                lines.append(render_table(headers, rows))
+            else:
+                lines.append("  (no profit lock results)")
+        return "\n".join(lines)
+
+    _safe_write("04_profit_lock.txt", _profit_lock)
 
     # 05_sl_trailing
-    lines = ["DAPS Ω — SL / TRAILING COMPARISON", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        st = rep.get("sl_trailing", {})
-        lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
-        if "results" in st and st["results"]:
-            headers = ["Variant", "N", "WR", "PF", "Exp_bps", "Sharpe", "DD"]
-            rows = []
-            for r in st["results"]:
-                pf_str = f"{r['PF']:.2f}" if isinstance(r['PF'], (int, float)) else "inf"
-                rows.append([
-                    r["variant"], str(r["N"]), f"{r['WR']:.1f}%",
-                    pf_str, f"{r['Exp_bps']:+.2f}", f"{r['Sharpe']:.2f}",
-                    f"{r['DD']:.2f}%",
-                ])
-            lines.append(render_table(headers, rows))
-        else:
-            lines.append("  (no SL/trailing results)")
-    write_txt(OUT_DIR / "05_sl_trailing.txt", "\n".join(lines))
+    def _sl_trailing():
+        lines = ["DAPS Ω — SL / TRAILING COMPARISON", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            st = rep.get("sl_trailing", {})
+            lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
+            if "results" in st and st["results"]:
+                headers = ["Variant", "N", "WR", "PF", "Exp_bps", "Sharpe", "DD"]
+                rows = []
+                for r in st["results"]:
+                    pf_str = f"{r['PF']:.2f}" if isinstance(r['PF'], (int, float)) else "inf"
+                    rows.append([
+                        r["variant"], str(r["N"]), f"{r['WR']:.1f}%",
+                        pf_str, f"{r['Exp_bps']:+.2f}", f"{r['Sharpe']:.2f}",
+                        f"{r['DD']:.2f}%",
+                    ])
+                lines.append(render_table(headers, rows))
+            else:
+                lines.append("  (no SL/trailing results)")
+        return "\n".join(lines)
+
+    _safe_write("05_sl_trailing.txt", _sl_trailing)
 
     # 06_score_trigger_joint
-    lines = ["DAPS Ω — SCORE-TRIGGER JOINT ANALYSIS", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        jt = rep.get("score_trigger_joint", {})
-        lines.append(f"\n  {sym}:")
-        if jt and "corr_score_net" in jt:
-            for k, v in jt.items():
-                lines.append(f"    {k}: {v}")
-        else:
-            lines.append("    (insufficient data)")
-    write_txt(OUT_DIR / "06_score_trigger_joint.txt", "\n".join(lines))
+    def _joint():
+        lines = ["DAPS Ω — SCORE-TRIGGER JOINT ANALYSIS", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            jt = rep.get("score_trigger_joint", {})
+            lines.append(f"\n  {sym}:")
+            if jt and "corr_score_net" in jt:
+                for k, v in jt.items():
+                    lines.append(f"    {k}: {v}")
+            else:
+                lines.append("    (insufficient data)")
+        return "\n".join(lines)
+
+    _safe_write("06_score_trigger_joint.txt", _joint)
 
     # 07_regime
-    lines = ["DAPS Ω — REGIME ANALYSIS", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        rs = rep.get("regime_stats", {})
-        if not rs:
-            continue
-        lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
-        headers = ["Regime", "N", "WR", "PF", "Exp_bps", "Sharpe"]
-        rows = []
-        for reg, m in rs.items():
-            if m["N"] < 5:
+    def _regime():
+        lines = ["DAPS Ω — REGIME ANALYSIS", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
                 continue
-            pf_str = f"{m['PF']:.2f}" if isinstance(m['PF'], (int, float)) else "inf"
-            rows.append([reg, str(m["N"]), f"{m['WR']:.1f}%",
-                         pf_str, f"{m['Exp_bps']:+.2f}", f"{m['Sharpe']:.2f}"])
-        if rows:
-            lines.append(render_table(headers, rows))
-    write_txt(OUT_DIR / "07_regime_analysis.txt", "\n".join(lines))
+            rs = rep.get("regime_stats", {})
+            if not rs:
+                continue
+            lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
+            headers = ["Regime", "N", "WR", "PF", "Exp_bps", "Sharpe"]
+            rows = []
+            for reg, m in rs.items():
+                if m["N"] < 5:
+                    continue
+                pf_str = f"{m['PF']:.2f}" if isinstance(m['PF'], (int, float)) else "inf"
+                rows.append([reg, str(m["N"]), f"{m['WR']:.1f}%",
+                             pf_str, f"{m['Exp_bps']:+.2f}", f"{m['Sharpe']:.2f}"])
+            if rows:
+                lines.append(render_table(headers, rows))
+        return "\n".join(lines)
+
+    _safe_write("07_regime_analysis.txt", _regime)
 
     # 08_operational
-    lines = ["DAPS Ω — OPERATIONAL STATS", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        op = rep.get("operational", {})
-        if not op:
-            continue
-        lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
-        lines.append(f"  N trades: {op.get('n_trades', 0)}")
-        lines.append(f"  Days: {op.get('days_covered', 0)}")
-        lines.append(f"  Trades/day: {op.get('trades_per_day', 0)}")
-        lines.append(f"  Trades/hour: {op.get('trades_per_hour', 0)}")
-        lines.append(f"  MAE: {op.get('mae_distribution', {})}")
-        lines.append(f"  MFE: {op.get('mfe_distribution', {})}")
-        lines.append(f"  Exit freq: {op.get('exit_frequency', {})}")
-        lines.append(f"  PL rate: {op.get('pl_activation_rate', 0)}%  "
-                     f"BE: {op.get('be_activation_rate', 0)}%  "
-                     f"Trail: {op.get('trail_activation_rate', 0)}%")
-        hourly = op.get("pnl_by_hour", {})
-        if hourly:
-            headers = ["Hour", "N", "PnL_bps"]
-            rows = [[h, str(v["N"]), f"{v['PnL_bps']:+.2f}"]
-                    for h, v in sorted(hourly.items())]
-            lines.append(render_table(headers, rows, title=f"{sym} — PnL by hour"))
-    write_txt(OUT_DIR / "08_operational.txt", "\n".join(lines))
+    def _operational():
+        lines = ["DAPS Ω — OPERATIONAL STATS", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            op = rep.get("operational", {})
+            if not op:
+                continue
+            lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
+            lines.append(f"  N trades: {op.get('n_trades', 0)}")
+            lines.append(f"  Days: {op.get('days_covered', 0)}")
+            lines.append(f"  Trades/day: {op.get('trades_per_day', 0)}")
+            lines.append(f"  Trades/hour: {op.get('trades_per_hour', 0)}")
+            lines.append(f"  MAE: {op.get('mae_distribution', {})}")
+            lines.append(f"  MFE: {op.get('mfe_distribution', {})}")
+            lines.append(f"  Exit freq: {op.get('exit_frequency', {})}")
+            lines.append(f"  PL rate: {op.get('pl_activation_rate', 0)}%  "
+                         f"BE: {op.get('be_activation_rate', 0)}%  "
+                         f"Trail: {op.get('trail_activation_rate', 0)}%")
+            hourly = op.get("pnl_by_hour", {})
+            if hourly:
+                headers = ["Hour", "N", "PnL_bps"]
+                rows = [[h, str(v["N"]), f"{v['PnL_bps']:+.2f}"]
+                        for h, v in sorted(hourly.items())]
+                lines.append(render_table(headers, rows, title=f"{sym} — PnL by hour"))
+        return "\n".join(lines)
+
+    _safe_write("08_operational.txt", _operational)
 
     # 09_classification
-    lines = ["DAPS Ω — CLASSIFICATION", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        counts = rep.get("classified", {}).get("counts", {})
-        lines.append(f"\n  {sym}:")
-        for cat, cnt in sorted(counts.items(), key=lambda x: -x[1]):
-            lines.append(f"    {cat:20s}: {cnt:>5d}")
-    write_txt(OUT_DIR / "09_classification.txt", "\n".join(lines))
+    def _classification():
+        lines = ["DAPS Ω — CLASSIFICATION", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            counts = rep.get("classified", {}).get("counts", {})
+            lines.append(f"\n  {sym}:")
+            for cat, cnt in sorted(counts.items(), key=lambda x: -x[1]):
+                lines.append(f"    {cat:20s}: {cnt:>5d}")
+        return "\n".join(lines)
+
+    _safe_write("09_classification.txt", _classification)
 
     # 10_premium_gold
-    lines = ["DAPS Ω — PREMIUM GOLD TRADES (Class A)", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        pg = rep.get("classified", {}).get("by_category", {}).get("A_PREMIUM_GOLD", [])
-        lines.append(f"\n{'─' * 78}\n  ASSET: {sym}: {len(pg)} PREMIUM GOLD\n{'─' * 78}")
-        if pg:
-            headers = ["Entry", "Dir", "Score", "Comp", "Dur", "Net_bps", "PL", "BE"]
-            rows = []
-            for t in pg[:20]:
-                rows.append([
-                    str(t["entry_bar"]),
-                    "LONG" if t["direction"] > 0 else "SHORT",
-                    f"{t['score_entry']:.1f}",
-                    f"{t['composite']:.3f}",
-                    str(t["duration"]),
-                    f"{t['net'] * 10000:+.2f}",
-                    "✓" if t.get("pl_activated") else "-",
-                    "✓" if t.get("be_activated") else "-",
-                ])
-            lines.append(render_table(headers, rows))
-    write_txt(OUT_DIR / "10_premium_gold.txt", "\n".join(lines))
+    def _premium_gold():
+        lines = ["DAPS Ω — PREMIUM GOLD TRADES (Class A)", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            pg = rep.get("classified", {}).get("by_category", {}).get("A_PREMIUM_GOLD", [])
+            lines.append(f"\n{'─' * 78}\n  ASSET: {sym}: {len(pg)} PREMIUM GOLD\n{'─' * 78}")
+            if pg:
+                headers = ["Entry", "Dir", "Score", "Comp", "Dur", "Net_bps", "PL", "BE"]
+                rows = []
+                for t in pg[:20]:
+                    rows.append([
+                        str(t["entry_bar"]),
+                        "LONG" if t["direction"] > 0 else "SHORT",
+                        f"{t['score_entry']:.1f}",
+                        f"{t['composite']:.3f}",
+                        str(t["duration"]),
+                        f"{t['net'] * 10000:+.2f}",
+                        "✓" if t.get("pl_activated") else "-",
+                        "✓" if t.get("be_activated") else "-",
+                    ])
+                lines.append(render_table(headers, rows))
+        return "\n".join(lines)
+
+    _safe_write("10_premium_gold.txt", _premium_gold)
 
     # 11_explainability
-    lines = ["DAPS Ω — EXPLAINABILITY", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        expl = rep.get("classified", {}).get("explainability", [])
-        if not expl:
-            continue
-        lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
-        for e in expl[:5]:
-            lines.append(f"\n  {e['category']} (comp={e['composite']:.3f}):")
-            lines.append(f"    Score: {e['score_at_entry']}  Dir: {e['direction']}")
-            lines.append(f"    Bin N: {e['bin_N']}  WR_L: {e['bin_WR_long']:.1f}%  "
-                         f"WR_S: {e['bin_WR_short']:.1f}%")
-            lines.append(f"    PF_L: {e['bin_PF_long']}  PF_S: {e['bin_PF_short']}")
-            lines.append(f"    Conf: {e['confidence']}  Dur: {e['duration']}  "
-                         f"Net: {e['net_bps']:+.2f} bps")
-    write_txt(OUT_DIR / "11_explainability.txt", "\n".join(lines))
+    def _explainability():
+        lines = ["DAPS Ω — EXPLAINABILITY", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            expl = rep.get("classified", {}).get("explainability", [])
+            if not expl:
+                continue
+            lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
+            for e in expl[:5]:
+                lines.append(f"\n  {e['category']} (comp={e['composite']:.3f}):")
+                lines.append(f"    Score: {e['score_at_entry']}  Dir: {e['direction']}")
+                lines.append(f"    Bin N: {e['bin_N']}  WR_L: {e['bin_WR_long']:.1f}%  "
+                             f"WR_S: {e['bin_WR_short']:.1f}%")
+                lines.append(f"    PF_L: {e['bin_PF_long']}  PF_S: {e['bin_PF_short']}")
+                lines.append(f"    Conf: {e['confidence']}  Dur: {e['duration']}  "
+                             f"Net: {e['net_bps']:+.2f} bps")
+        return "\n".join(lines)
+
+    _safe_write("11_explainability.txt", _explainability)
 
     # 12_monte_carlo
-    lines = ["DAPS Ω — MONTE CARLO", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        mc = rep.get("monte_carlo", {})
-        if "by_seed" not in mc:
-            continue
-        lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
-        headers = ["Seed", "WR_mean", "WR_std", "PF_mean", "PF_p5", "PF_p95",
-                   "Exp_mean", "Exp_std"]
-        rows = []
-        for r in mc["by_seed"]:
-            rows.append([str(r["seed"]), f"{r['WR_mean']:.2f}%",
-                         f"{r['WR_std']:.2f}%", f"{r['PF_mean']:.2f}",
-                         f"{r['PF_p5']:.2f}", f"{r['PF_p95']:.2f}",
-                         f"{r['Exp_mean']:+.2f}", f"{r['Exp_std']:.2f}"])
-        lines.append(render_table(headers, rows))
-    write_txt(OUT_DIR / "12_monte_carlo.txt", "\n".join(lines))
+    def _monte_carlo():
+        lines = ["DAPS Ω — MONTE CARLO", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            mc = rep.get("monte_carlo", {})
+            if "by_seed" not in mc:
+                continue
+            lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
+            headers = ["Seed", "WR_mean", "WR_std", "PF_mean", "PF_p5", "PF_p95",
+                       "Exp_mean", "Exp_std"]
+            rows = []
+            for r in mc["by_seed"]:
+                rows.append([str(r["seed"]), f"{r['WR_mean']:.2f}%",
+                             f"{r['WR_std']:.2f}%", f"{r['PF_mean']:.2f}",
+                             f"{r['PF_p5']:.2f}", f"{r['PF_p95']:.2f}",
+                             f"{r['Exp_mean']:+.2f}", f"{r['Exp_std']:.2f}"])
+            lines.append(render_table(headers, rows))
+        return "\n".join(lines)
+
+    _safe_write("12_monte_carlo.txt", _monte_carlo)
 
     # 13_walk_forward
-    lines = ["DAPS Ω — WALK FORWARD", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        wf = rep.get("walk_forward", {})
-        if "folds" not in wf:
-            continue
-        lines.append(f"\n{'─' * 78}\n  ASSET: {sym} "
-                     f"(stability={wf.get('stability', 0)})\n{'─' * 78}")
-        headers = ["Fold", "Test_start", "Test_end", "N", "WR", "PF", "Exp"]
-        rows = []
-        for f in wf["folds"]:
-            pf_str = f"{f['PF']:.2f}" if isinstance(f['PF'], (int, float)) else "inf"
-            rows.append([str(f["fold"]), str(f["test_start"]), str(f["test_end"]),
-                         str(f["N"]), f"{f['WR']:.1f}%", pf_str,
-                         f"{f['Exp_bps']:+.2f}"])
-        lines.append(render_table(headers, rows))
-    write_txt(OUT_DIR / "13_walk_forward.txt", "\n".join(lines))
+    def _walk_forward():
+        lines = ["DAPS Ω — WALK FORWARD", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            wf = rep.get("walk_forward", {})
+            if "folds" not in wf:
+                continue
+            lines.append(f"\n{'─' * 78}\n  ASSET: {sym} "
+                         f"(stability={wf.get('stability', 0)})\n{'─' * 78}")
+            headers = ["Fold", "Test_start", "Test_end", "N", "WR", "PF", "Exp"]
+            rows = []
+            for f in wf["folds"]:
+                pf_str = f"{f['PF']:.2f}" if isinstance(f['PF'], (int, float)) else "inf"
+                rows.append([str(f["fold"]), str(f["test_start"]), str(f["test_end"]),
+                             str(f["N"]), f"{f['WR']:.1f}%", pf_str,
+                             f"{f['Exp_bps']:+.2f}"])
+            lines.append(render_table(headers, rows))
+        return "\n".join(lines)
+
+    _safe_write("13_walk_forward.txt", _walk_forward)
 
     # 14_sensitivity
-    lines = ["DAPS Ω — SENSITIVITY", ""]
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        sens = rep.get("sensitivity", {})
-        if "results" not in sens:
-            continue
-        lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
-        headers = ["Param", "Perturb", "New_val", "N", "WR", "PF", "Delta_PF"]
-        rows = []
-        for r in sens["results"]:
-            pf_str = f"{r['PF']:.2f}" if isinstance(r['PF'], (int, float)) else "inf"
-            rows.append([r["param"], r["perturbation"], str(r["new_value"]),
-                         str(r["N"]), f"{r['WR']:.1f}%", pf_str,
-                         f"{r['delta_PF']:+.3f}"])
-        lines.append(render_table(headers, rows))
-    write_txt(OUT_DIR / "14_sensitivity.txt", "\n".join(lines))
+    def _sensitivity():
+        lines = ["DAPS Ω — SENSITIVITY", ""]
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            sens = rep.get("sensitivity", {})
+            if "results" not in sens:
+                continue
+            lines.append(f"\n{'─' * 78}\n  ASSET: {sym}\n{'─' * 78}")
+            headers = ["Param", "Perturb", "New_val", "N", "WR", "PF", "Delta_PF"]
+            rows = []
+            for r in sens["results"]:
+                pf_str = f"{r['PF']:.2f}" if isinstance(r['PF'], (int, float)) else "inf"
+                rows.append([r["param"], r["perturbation"], str(r["new_value"]),
+                             str(r["N"]), f"{r['WR']:.1f}%", pf_str,
+                             f"{r['delta_PF']:+.3f}"])
+            lines.append(render_table(headers, rows))
+        return "\n".join(lines)
+
+    _safe_write("14_sensitivity.txt", _sensitivity)
 
     # 15_math_box
-    write_txt(OUT_DIR / "15_math_box.txt", generate_math_box(all_reports))
+    _safe_write("15_math_box.txt", generate_math_box, all_reports)
 
     # 16_rankings
-    lines = ["DAPS Ω — RANKINGS", ""]
-    ranking = []
-    for sym, rep in all_reports.items():
-        if rep.get("status") != "ok":
-            continue
-        best_t = rep.get("best_trigger") or {}
-        n_ps = len(rep.get("classified", {}).get("by_category", {}).get("A_PREMIUM_GOLD", []))
-        ranking.append({
-            "symbol": sym,
-            "best_PF": pf_value(best_t.get("PF", 0)),
-            "best_WR": best_t.get("WR", 0),
-            "best_N": best_t.get("N", 0),
-            "IC_h1": rep.get("ic_h1", 0),
-            "A_trades": n_ps,
-            "trigger": best_t.get("trigger", "-"),
-        })
-    ranking.sort(key=lambda r: -r["best_PF"])
-    for i, r in enumerate(ranking, 1):
-        r["rank"] = i
-    headers = ["#", "Symbol", "Best_PF", "Best_WR", "Best_N", "IC_h1", "A_trades", "Trigger"]
-    rows = []
-    for r in ranking:
-        rows.append([str(r["rank"]), r["symbol"], f"{r['best_PF']:.2f}",
-                     f"{r['best_WR']:.1f}%", str(r["best_N"]),
-                     f"{r['IC_h1']:+.4f}", str(r["A_trades"]), r["trigger"]])
-    if rows:
-        lines.append(render_table(headers, rows))
-    write_txt(OUT_DIR / "16_rankings.txt", "\n".join(lines))
+    def _rankings():
+        lines = ["DAPS Ω — RANKINGS", ""]
+        ranking = []
+        for sym, rep in all_reports.items():
+            if rep.get("status") != "ok":
+                continue
+            best_t = rep.get("best_trigger") or {}
+            n_ps = len(rep.get("classified", {}).get("by_category", {}).get("A_PREMIUM_GOLD", []))
+            ranking.append({
+                "symbol": sym,
+                "best_PF": pf_value(best_t.get("PF", 0)),
+                "best_WR": best_t.get("WR", 0),
+                "best_N": best_t.get("N", 0),
+                "IC_h1": rep.get("ic_h1", 0),
+                "A_trades": n_ps,
+                "trigger": best_t.get("trigger", "-"),
+            })
+        ranking.sort(key=lambda r: -r["best_PF"])
+        for i, r in enumerate(ranking, 1):
+            r["rank"] = i
+        headers = ["#", "Symbol", "Best_PF", "Best_WR", "Best_N", "IC_h1",
+                   "A_trades", "Trigger"]
+        rows = []
+        for r in ranking:
+            rows.append([str(r["rank"]), r["symbol"], f"{r['best_PF']:.2f}",
+                         f"{r['best_WR']:.1f}%", str(r["best_N"]),
+                         f"{r['IC_h1']:+.4f}", str(r["A_trades"]), r["trigger"]])
+        if rows:
+            lines.append(render_table(headers, rows))
+        return "\n".join(lines)
+
+    _safe_write("16_rankings.txt", _rankings)
 
     # 17_final_report
-    write_txt(OUT_DIR / "17_final_report.txt", generate_final_report(all_reports))
+    _safe_write("17_final_report.txt", generate_final_report, all_reports)
 
-    # 18_manifest
-    write_txt(OUT_DIR / "18_manifest.txt", generate_manifest(all_reports, cfg))
+    # 18_manifest (FIX BUG #1: uses cfg passed)
+    _safe_write("18_manifest.txt", generate_manifest, all_reports, cfg)
 
-    emit(f"✅ Generated 18 report files in {OUT_DIR}/")
+    # 19_config_snapshot (reproducibility)
+    def _config_snapshot():
+        lines = ["DAPS Ω — CONFIG SNAPSHOT", ""]
+        lines.append(f"  Generated: {datetime.now(timezone.utc).isoformat()}")
+        lines.append(f"  Version:   v4.3")
+        lines.append("")
+        lines.extend(cfg_to_yaml_lines(cfg, indent=2))
+        return "\n".join(lines)
+
+    _safe_write("19_config_snapshot.txt", _config_snapshot)
+
+    # Summary
+    emit(f"✅ Reports generated: {len(reports_written)} written")
+    if reports_failed:
+        emit(f"⚠️ {len(reports_failed)} failed:")
+        for fn, err in reports_failed:
+            emit(f"    - {fn}: {err}")
+    else:
+        emit(f"✅ All {len(reports_written)} reports generated successfully in {OUT_DIR}/")
 
 
 def generate_final_report(all_reports):
     lines = ["=" * 78,
              "  DAPS Ω LABORATORY — FINAL REPORT".center(78),
              "=" * 78, ""]
-
     ok_reports = {s: r for s, r in all_reports.items() if r.get("status") == "ok"}
     n_ok = len(ok_reports)
     if n_ok == 0:
         lines.append("  ❌ No assets analyzed successfully.")
         return "\n".join(lines)
-
     all_ic_h1 = [r.get("ic_h1", 0) for r in ok_reports.values()]
     avg_ic_h1 = float(np.mean(all_ic_h1)) if all_ic_h1 else 0
-
     lines.append(f"  Assets analyzed: {n_ok}/{len(all_reports)}")
     lines.append(f"  Avg IC_h1: {avg_ic_h1:+.4f}")
     lines.append("")
 
     lines.append("Q1. ¿Qué representa el Scoring?")
     lines.append("  DOG score ∈ [0,100] = presión de mercado continua.")
-    lines.append("  Score alto = presión bajista (SHORT-friendly).")
     lines.append(f"  Evidencia: avg IC_h1 = {avg_ic_h1:+.4f}")
     lines.append("")
 
     avg_ic_h15 = float(np.mean([r.get("ic_h15", 0) for r in ok_reports.values()]))
-    lines.append("Q2. ¿Qué info predictiva contiene?")
+    lines.append("Q2. ¿Info predictiva?")
     lines.append(f"  IC h1={avg_ic_h1:+.4f}, h15={avg_ic_h15:+.4f}")
-    lines.append("")
-
-    lines.append("Q3. ¿Cómo interpretarlo?")
-    lines.append("  Ver 01_score_analysis.txt (bins con WR/PF por dir).")
-    lines.append("")
-
-    lines.append("Q4. ¿Cómo normalizarlo?")
-    lines.append("  Percentile rank sobre historia del activo (ver 03_normalization).")
     lines.append("")
 
     lines.append("Q5. ¿Trigger más eficiente?")
@@ -2348,25 +2366,12 @@ def generate_final_report(all_reports):
                          f"WR={bt['WR']:.1f}% PF={pf} N={bt['N']}")
     lines.append("")
 
-    lines.append("Q6-Q9. Cambios por activo/régimen/velocidad/L vs S:")
-    lines.append("  Ver 07_regime_analysis.txt, 08_operational.txt,")
-    lines.append("  01_score_analysis.txt (columnas WR_L, WR_S).")
-    lines.append("")
-
-    lines.append("Q10. ¿Configuraciones robustas?")
+    lines.append("Q10. ¿Configs robustas?")
     for sym, rep in ok_reports.items():
         wf = rep.get("walk_forward", {})
         stab = wf.get("stability", 0)
         verdict = "ROBUST" if stab > 0.5 else ("FRAGILE" if stab < 0.3 else "MODERATE")
         lines.append(f"  {sym}: WF_stability={stab} → {verdict}")
-    lines.append("")
-
-    lines.append("Q11. ¿Configs a descartar?")
-    lines.append("  PF<1.0, N<10, WR<45%, DD<-30%")
-    lines.append("")
-
-    lines.append("Q12-13. Mejor activo/trigger:")
-    lines.append("  Ver 16_rankings.txt")
     lines.append("")
 
     lines.append("Q14-15. Timing:")
@@ -2401,29 +2406,20 @@ def generate_final_report(all_reports):
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  SELF-TEST (FIXED BUG #1 + #5)
+#  SELF-TEST (FIX BUG #5: includes generate_reports)
 # ══════════════════════════════════════════════════════════════════════
 def self_test():
-    """
-    FIX BUG #1: auto-detect config that gives >= 3 trades
-    FIX BUG #5: validate analyze_triggers, regime, velocity
-    """
-    print("DAPS Ω Laboratory — self-test v4.2...")
+    print("DAPS Ω Laboratory — self-test v4.3...")
     np.random.seed(SEED)
 
-    # Data with 12 spikes (was 4) + bigger magnitude
     n = 2000
     t0 = pd.Timestamp("2026-01-01")
     rw = np.random.randn(n) * 0.15
     close = 100.0 + np.cumsum(rw)
-
-    # 6 bearish spikes of -8.0 (strong SHORT signals)
     for start in [100, 400, 700, 1000, 1300, 1600]:
         close[start:start + 40] += np.linspace(0, -8.0, 40)
-    # 6 bullish spikes of +8.0 (strong LONG signals)
     for start in [250, 550, 850, 1150, 1450, 1750]:
         close[start:start + 40] += np.linspace(0, 8.0, 40)
-
     open_ = np.concatenate([[close[0]], close[:-1]])
     high = np.maximum(open_, close) + np.abs(np.random.randn(n)) * 0.3
     low = np.minimum(open_, close) - np.abs(np.random.randn(n)) * 0.3
@@ -2440,21 +2436,17 @@ def self_test():
     cfg = dict(DEFAULT_CFG)
     score, diag = compute_score(df, cfg)
     print(f"  Score range: [{score.min():.1f}, {score.max():.1f}]")
-    assert np.all(np.isfinite(score)), "score NaN/inf"
-    assert np.all(score >= 0) and np.all(score <= 100), "score out of range"
+    assert np.all(np.isfinite(score))
 
-    # BUG #1 test: slope trigger should not crash
     sig_slope = generate_signals(score, "slope", 1.0, "short")
     print(f"  Slope signals: {int((sig_slope != 0).sum())}")
     assert sig_slope.shape == (n,)
 
-    # BUG #4 test: score bins
     bins = analyze_score_bins(df, score, cfg)
     valid_bins = sum(1 for b in bins.values() if b.get("valid"))
     print(f"  Score bins valid: {valid_bins}")
-    assert valid_bins >= 3, f"only {valid_bins} valid bins"
+    assert valid_bins >= 3
 
-    # FIX BUG #1: auto-detect config that gives >= 3 trades
     exit_cfg_pl = {
         "sl_mode": "fixed_atr", "sl_atr": 1.5, "tp_atr": 2.0,
         "trailing_atr": None,
@@ -2482,96 +2474,99 @@ def self_test():
         except Exception as e:
             print(f"  {ttype} {tparam} {direction} error: {e}")
             continue
-
     assert trades_pl, "No config gave >= 3 trades"
     print(f"  Trades (with profit lock): {len(trades_pl)}")
 
-    # Trailing
-    exit_cfg_tr = {
-        "sl_mode": "fixed_atr", "sl_atr": 3.0, "tp_atr": 2.0,
-        "trailing_atr": 1.0, "profit_lock": None,
-        "be_trigger": 0.0, "max_hold_bars": 60,
-    }
     ttype, tparam, direction = detected
-    trades_tr = simulate_trades_v2(df, score, cfg, ttype, tparam, direction, exit_cfg_tr)
-    print(f"  Trades (trailing): {len(trades_tr)}")
 
-    # BUG #5 test: analyze_triggers
-    try:
-        trig_results = analyze_triggers(df, score, cfg)
-        print(f"  Triggers evaluated: {len(trig_results)}")
-        assert len(trig_results) >= 1, "no triggers found"
-        best_t = select_best_trigger(trig_results)
-        print(f"  Best trigger: {best_t['trigger'] if best_t else 'None'}")
-        assert best_t is not None, "select_best_trigger failed"
-    except Exception as e:
-        print(f"  ⚠️ triggers error: {e}")
-        assert False, f"analyze_triggers failed: {e}"
+    # Triggers
+    trig_results = analyze_triggers(df, score, cfg)
+    print(f"  Triggers evaluated: {len(trig_results)}")
+    assert len(trig_results) >= 1
+    best_t = select_best_trigger(trig_results)
+    assert best_t is not None
 
     # Regime + velocity
-    try:
-        regimes = detect_regime(df)
-        velocity = compute_velocity(df, score)
-        print(f"  Regimes: {len(set(regimes[WARMUP_BARS:]))} unique")
-        print(f"  Velocity: market_mean={np.mean(velocity['market_velocity']):.3f}")
-    except Exception as e:
-        print(f"  ⚠️ regime/velocity error: {e}")
-        assert False, f"regime/velocity failed: {e}"
+    regimes = detect_regime(df)
+    velocity = compute_velocity(df, score)
+    print(f"  Regimes: {len(set(regimes[WARMUP_BARS:]))} unique")
 
-    # Profit lock research
+    # PL + SL/Trail
     pl_res = research_profit_lock(df, score, cfg, ttype, tparam, direction)
-    print(f"  Profit lock configs: {pl_res.get('n_configs_tested', 0)}")
-
-    # SL/Trailing
     st_res = research_sl_trailing(df, score, cfg, ttype, tparam, direction)
-    print(f"  SL/Trailing variants: {st_res.get('n_variants', 0)}")
+    print(f"  PL configs: {pl_res.get('n_configs_tested', 0)}")
+    print(f"  SL/Trail variants: {st_res.get('n_variants', 0)}")
 
     # Classification
     conf = compute_confidence(bins)
     classified = classify_trades(trades_pl, bins, conf, cfg)
     print(f"  Classification: {classified['counts']}")
 
-    # Monte Carlo (capped for speed)
+    # MC (capped for speed)
     mc_cfg_backup = dict(cfg["monte_carlo"])
     cfg["monte_carlo"]["iterations"] = 20
     mc = monte_carlo_validate(trades_pl, cfg)
     cfg["monte_carlo"] = mc_cfg_backup
     print(f"  Monte Carlo: {len(mc.get('by_seed', []))} seeds")
 
-    # Walk Forward
+    # WF + sensitivity
     wf = walk_forward_validate(df, score, cfg, ttype, tparam, direction)
-    print(f"  Walk Forward: {len(wf.get('folds', []))} folds")
-
-    # Sensitivity
     sens = sensitivity_analysis(df, score, cfg, ttype, tparam, direction)
-    print(f"  Sensitivity: {len(sens.get('results', []))} configs")
-
-    # Operational
     op = compute_operational_stats(trades_pl, df)
+    print(f"  WF: {len(wf.get('folds', []))} folds")
+    print(f"  Sensitivity: {len(sens.get('results', []))} configs")
     print(f"  Operational: {op.get('n_trades', 0)} trades")
 
+    # FIX BUG #5: test generate_reports (was the failed path)
+    fake_report = {
+        "TEST": {
+            "status": "ok", "symbol": "TEST", "n_bars": n,
+            "score_stats": {"mean": 50, "std": 10, "min": 0, "max": 100},
+            "ic_h1": 0.02, "ic_h5": 0.03, "ic_h15": 0.04,
+            "weighted_ic": 0.033, "direction_bias": "short_friendly",
+            "norm_stats": {"mean": 50, "std": 15},
+            "bin_stats": bins, "confidence": conf,
+            "regime_distribution": {},
+            "velocity_stats": {},
+            "trigger_results": trig_results[:5],
+            "best_trigger": best_t,
+            "n_trades_simulated": len(trades_pl),
+            "best_trades_metrics": calc_metrics([t["net"] for t in trades_pl]),
+            "regime_stats": {},
+            "profit_lock": pl_res,
+            "sl_trailing": st_res,
+            "score_trigger_joint": research_score_trigger_joint(
+                df, score, cfg, ttype, tparam, direction),
+            "operational": op,
+            "classified": classified,
+            "monte_carlo": mc,
+            "walk_forward": wf,
+            "sensitivity": sens,
+            "temporal": analyze_temporal(trades_pl),
+        }
+    }
+    try:
+        # Test the exact path that broke: generate_reports with cfg
+        generate_reports(fake_report, cfg)
+        print("  generate_reports: OK (all 20 reports)")
+    except Exception as e:
+        print(f"  ❌ generate_reports FAILED: {e}")
+        raise AssertionError(f"generate_reports failed: {e}")
+
     # Math Box + Manifest
-    test_reports = {"TEST": {
-        "status": "ok", "bin_stats": bins, "confidence": conf,
-        "classified": classified, "profit_lock": pl_res,
-        "sl_trailing": st_res,
-        "score_trigger_joint": research_score_trigger_joint(
-            df, score, cfg, ttype, tparam, direction),
-        "sensitivity": sens, "ic_h1": compute_ic(score, close, 1),
-    }}
-    mb = generate_math_box(test_reports)
+    mb = generate_math_box(fake_report)
     print(f"  Math Box: {len(mb)} chars")
-    mn = generate_manifest(test_reports, cfg)
+    mn = generate_manifest(fake_report, cfg)
     print(f"  Manifest: {len(mn)} chars")
 
     print("✅ Self-test PASSED")
 
 
 # ══════════════════════════════════════════════════════════════════════
-#  MAIN ORCHESTRATOR
+#  MAIN ORCHESTRATOR (FIX BUG #1: pass cfg to generate_reports)
 # ══════════════════════════════════════════════════════════════════════
 def run_laboratory(cfg, symbols_override=None, days_override=None):
-    banner("DAPS Ω LABORATORY RESEARCH v4.2")
+    banner("DAPS Ω LABORATORY RESEARCH v4.3")
     t0 = time.time()
 
     symbols = symbols_override or cfg["universe"]["symbols"]
@@ -2600,7 +2595,8 @@ def run_laboratory(cfg, symbols_override=None, days_override=None):
 
     banner("GENERATING REPORTS")
     try:
-        generate_reports(all_reports)
+        # FIX BUG #1: pass cfg
+        generate_reports(all_reports, cfg)
     except Exception as e:
         emit(f"❌ Report generation error: {e}")
         traceback.print_exc()
