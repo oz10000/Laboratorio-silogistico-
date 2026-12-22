@@ -1,10 +1,8 @@
-# backtester.yml — DAPS Ω Laboratory Research Config
-# Optional. Defaults are in backtester.py.
+# backtester.yml — DAPS Ω Laboratory Research Config v4.1
 
 universe:
   symbols: [BTC, ETH, SOL, XRP, DOGE, ADA, AVAX, LINK, BNB, LTC]
   days: 30
-  timeframe: 1m
   min_bars_required: 500
 
 costs:
@@ -53,16 +51,30 @@ simulation:
   be_atr: 1.0
   max_hold_bars: 60
   direction: both
+  intra_bar_conservative: true
+
+profit_lock:
+  trigger_levels: [0.5, 1.0, 1.5, 2.0, 2.5]
+  offset_levels: [-0.2, 0.0, 0.2, 0.5, 1.0]
+
+sl_trailing:
+  fixed_atr: [1.0, 1.5, 2.0, 2.5]
+  trailing_atr: [0.5, 1.0, 1.5, 2.0]
 
 classification:
-  premium_special_composite_min: 0.85
-  premium_composite_min: 0.75
-  elite_composite_min: 0.65
-  high_quality_composite_min: 0.55
-  standard_composite_min: 0.45
-  experimental_composite_min: 0.35
-  low_confidence_composite_min: 0.25
+  premium_gold_min: 0.70
+  standard_min: 0.50
+
+monte_carlo:
+  iterations: 100
+  seed_range: [1, 2, 3, 4, 5]
+
+walk_forward:
+  folds: 3
+  embargo_bars: 60
+
+sensitivity:
+  perturbations: [0.10, 0.20]
 
 output:
   directory: reports
-  formats: [txt]   # only TXT + ASCII (no CSV, no Excel, no DB)
