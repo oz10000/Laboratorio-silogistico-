@@ -70,6 +70,12 @@ jobs:
           echo ""
           echo "=== 00_summary.txt ==="
           cat reports/00_summary.txt 2>&1 || true
+          echo ""
+          echo "=== 16_rankings.txt ==="
+          cat reports/16_rankings.txt 2>&1 || true
+          echo ""
+          echo "=== 18_manifest.txt (first 50 lines) ==="
+          head -50 reports/18_manifest.txt 2>&1 || true
 
       - name: Upload reports (always)
         if: always()
