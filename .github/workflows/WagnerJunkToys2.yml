@@ -1,0 +1,200 @@
+# ══════════════════════════════════════════════════════════════════════════
+# Wagner Junk Toys 2 — GitHub Actions Workflow
+# ══════════════════════════════════════════════════════════════════════════
+# Ejecuta el laboratorio de inteligencia v2.
+# Genera: results/scanner_profile.json + MASTER_REPORT.txt + details_*.txt
+# ══════════════════════════════════════════════════════════════════════════
+
+name: Wagner Junk Toys 2 — Intelligence Lab
+
+on:
+  schedule:
+    - cron: '0 4 * * *'   # diario 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: 'Símbolos separados por coma'
+        required: false
+        default: 'XRP,DOGE'
+      days:
+        description: 'Días de histórico 1m'
+        required: false
+        default: '60'
+      threshold:
+        description: 'Score threshold SHORT'
+        required: false
+        default: '20'
+      coarse:
+        description: 'Grid coarse (rápido)'
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  intelligence:
+    name: Intelligence Lab v2
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    env:
+      WJT_SYMBOLS:   ${{ github.event.inputs.symbols   || 'XRP,DOGE' }}
+      WJT_DAYS:      ${{ github.event.inputs.days      || '60' }}
+      WJT_THRESHOLD: ${{ github.event.inputs.threshold || '20' }}
+      WJT_COARSE:    ${{ github.event.inputs.coarse    || 'false' }}
+      PYTHONUNBUFFERED: '1'
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy pandas pyyaml requests
+          python -c "import numpy, pandas, yaml, requests; \
+            print('deps OK:', numpy.__version__, pandas.__version__)"
+
+      # ══════════════════════════════════════════════════════════════════
+      # CONFIG embebida — editar aquí los parámetros del laboratorio v2
+      # ══════════════════════════════════════════════════════════════════
+      - name: Write WagnerJunkToys2 config
+        run: |
+          mkdir -p /tmp/wjt2
+          cat > /tmp/wjt2/config.yml << 'CONFIG_EOF'
+          symbols:
+            - XRP/USDT
+            - DOGE/USDT
+
+          timeframe: 1m
+          days: 60
+          warmup_bars: 300
+          score_threshold: 20.0
+
+          costs:
+            commission_bps: 4.0
+            slippage_bps:   2.0
+            spread_bps:     1.0
+
+          optimization:
+            break_even:
+              trigger_min_pct:  0.0
+              trigger_max_pct:  1.0
+              trigger_step_pct: 0.1
+              offset_min_pct:   0.0
+              offset_max_pct:   0.2
+              offset_step_pct:  0.1
+            take_profit:
+              rr_min:  1.0
+              rr_max:  3.0
+              rr_step: 0.5
+            stop_loss:
+              atr_min:  1.5
+              atr_max:  3.0
+              atr_step: 0.5
+            trailing:
+              modes: [none, immediate, activation]
+              activation_pct_values: [0.3, 0.6]
+              distance_atr_values:   [1.0]
+
+          robustness:
+            wfo_folds: 4
+            mc_iterations: 500
+            bootstrap_iterations: 500
+            sensitivity_range: 0.2
+
+          intelligence:
+            curve_stride: 20
+            wait_lookahead_bars: 60
+            competition_window_bars: 30
+            edge_half_life_threshold: 0.5
+            premium_zscore_threshold: 1.5
+
+          classification:
+            A_quality_min: 75.0
+            A_predictability_min: 70.0
+            B_quality_min: 50.0
+            B_predictability_min: 50.0
+            concentration_max: 0.70
+            min_trades: 10
+
+          output:
+            dir: results
+
+          runtime:
+            n_workers: 0
+          CONFIG_EOF
+          echo "── config materializada ──"
+          head -n 20 /tmp/wjt2/config.yml
+
+      # ── Cache key sanitizada (sin replace() de GH Actions) ──
+      - name: Compute sanitized cache key
+        id: cache-key
+        run: |
+          SANITIZED="${WJT_SYMBOLS//,/-}"
+          SANITIZED="${SANITIZED//\//-}"
+          KEY="wjt2-${SANITIZED}-${WJT_DAYS}"
+          echo "key=${KEY}" >> "$GITHUB_OUTPUT"
+          echo "Cache key: ${KEY}"
+
+      - name: Cache market data
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: cache/
+          key: ${{ steps.cache-key.outputs.key }}
+          restore-keys: |
+            wjt2-
+
+      # ── Ejecutar laboratorio v2 ──
+      - name: Run WagnerJunkToys2
+        run: |
+          EXTRA=""
+          if [ "$WJT_COARSE" = "true" ]; then EXTRA="--coarse"; fi
+          python WagnerJunkToys2.py \
+            --config /tmp/wjt2/config.yml \
+            --symbols "$WJT_SYMBOLS" \
+            --days "$WJT_DAYS" \
+            --threshold "$WJT_THRESHOLD" \
+            $EXTRA
+
+      # ── Print master report al log ──
+      - name: Print master report to log
+        if: always()
+        run: |
+          echo "═══════════ MASTER REPORT ═══════════"
+          if [ -f results/MASTER_REPORT.txt ]; then
+            cat results/MASTER_REPORT.txt
+          else
+            echo "(no master report)"
+          fi
+          echo ""
+          echo "═══════════ SCANNER PROFILE ═══════════"
+          if [ -f results/scanner_profile.json ]; then
+            head -n 100 results/scanner_profile.json
+            echo "... (truncated)"
+          fi
+
+      # ── Upload artifacts ──
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wjt2-results-${{ github.run_number }}
+          path: results/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload cache snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wjt2-cache-${{ github.run_number }}
+          path: cache/
+          retention-days: 7
+          if-no-files-found: ignore
