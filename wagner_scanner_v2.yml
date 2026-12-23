@@ -1,0 +1,73 @@
+# ══════════════════════════════════════════════════════════════════════
+# Wagner Scanner V2 — Config
+# ══════════════════════════════════════════════════════════════════════
+
+scanner:
+  profile_path: results/scanner_profile.json
+  refresh_interval_minutes: 15
+
+reclassification:
+  enabled: true
+  # Criterios C → B_PROVISIONAL:
+  #   Quality >= 48   (EXACT: only 6 of 27 pass)
+  #   N >= 10
+  #   PF >= 2.0
+  #   Concentration < 70%
+  #   WFO in {LOW, MEDIUM, HIGH}
+  criteria:
+    quality_min: 48.0
+    n_trades_min: 10
+    pf_min: 2.0
+    concentration_max: 0.70
+    wfo_allowed: [LOW, MEDIUM, HIGH]
+
+thresholds:
+  # 25 = default (less selective, ~4 signals/day)
+  # 20 = more selective (~2.6 signals/day)  
+  # 30 = less selective (~5.5 signals/day)
+  # 35 = least selective (~7 signals/day, more noise)
+  score_threshold: 25.0
+  allow_class: [A, B, B_PROVISIONAL]
+
+# ── Easy add/remove assets ──
+# focus_assets: []   = scan ALL B_PROVISIONAL (default)
+# focus_assets: [...] = scan ONLY these
+focus_assets:
+  - ATOM
+  - BTC
+  - GRT
+  - LINK
+  - SOL
+  - UNI
+
+# exclude_assets: [...] = skip these even if in focus
+exclude_assets: []
+
+fetch:
+  bars: 500
+  days: 1
+  offline: false
+
+adx:
+  period: 14
+  regime_threshold: 25.0
+
+filters:
+  apply_hours_filter: true
+  apply_dows_filter: true
+
+ranking:
+  weights:
+    adx: 0.25
+    speed: 0.20
+    frequency: 0.15
+    activation: 0.20
+    precision: 0.10
+    quality: 0.05
+    predictability: 0.05
+
+alerts:
+  on_screen: true
+  on_file_txt: results/live_signals.txt
+  on_file_json: results/live_signals.json
+  dedup_minutes: 60
