@@ -1,205 +1,103 @@
-# ══════════════════════════════════════════════════════════════════════════
-# Wagner Young Toys V3 — GitHub Actions Workflow
-# ══════════════════════════════════════════════════════════════════════════
-# Ejecuta el laboratorio de investigación V3.
-# Genera: results/scanner_profile.json + MASTER_REPORT.txt + details_*.txt
-# ══════════════════════════════════════════════════════════════════════════
+# wagner_young_toys_v3.yml — Configuración Wagner Young Toys V3.2
 
-name: Wagner Young Toys V3 — Research Lab
+symbols:
+  - XRP/USDT
+  - DOGE/USDT
+  - SOL/USDT
 
-on:
-  schedule:
-    - cron: '0 4 * * *'   # diario 04:00 UTC
-  workflow_dispatch:
-    inputs:
-      symbols:
-        description: 'Símbolos separados por coma'
-        required: false
-        default: 'XRP,DOGE'
-      days:
-        description: 'Días de histórico 1m'
-        required: false
-        default: '60'
-      threshold:
-        description: 'Score threshold SHORT'
-        required: false
-        default: '20'
-      mode:
-        description: 'Modo: auto | manual | both'
-        required: false
-        default: 'auto'
-      direction:
-        description: 'Dirección: short | long | both'
-        required: false
-        default: 'both'
+timeframe: 1m
+days: 60
+warmup_bars: 300
 
-jobs:
-  research:
-    name: Research Lab V3
-    runs-on: ubuntu-latest
-    timeout-minutes: 300
+# ── Modo de operación ──
+mode: auto              # auto | manual | both
+direction: both         # short | long | both
+signal_mode: both       # contrarian | momentum | both  ← resuelve la incógnita SHORT
 
-    env:
-      WYT_SYMBOLS:   ${{ github.event.inputs.symbols   || 'XRP,DOGE' }}
-      WYT_DAYS:      ${{ github.event.inputs.days      || '60' }}
-      WYT_THRESHOLD: ${{ github.event.inputs.threshold || '20' }}
-      WYT_MODE:      ${{ github.event.inputs.mode      || 'auto' }}
-      WYT_DIRECTION: ${{ github.event.inputs.direction || 'both' }}
-      PYTHONUNBUFFERED: '1'
+# ── Thresholds ──
+thresholds:
+  low: 20.0
+  high: 80.0
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+# ── Costos ──
+costs:
+  commission_bps: 4.0
+  slippage_bps: 2.0
+  spread_bps: 1.0
 
-      - name: Setup Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
+# ── Optimización (grid principal) ──
+optimization:
+  break_even:
+    triggers_pct: [0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
+    offsets_pct: [-0.3, -0.2, -0.1, 0.0, 0.1, 0.2]
+    trigger_types: [pct, atr, score, time]
+  take_profit:
+    rr_levels: [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
+    pct_levels_auto: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
+    pct_levels_manual: [0.50, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0]
+  stop_loss:
+    atr_levels: [1.0, 1.5, 2.0, 2.5, 3.0, 3.5]
+  trailing:
+    types: [none, atr, pct, score]
+    atr_distances: [0.5, 1.0, 1.5, 2.0]
+    pct_distances: [0.3, 0.5, 0.8, 1.2]
+    activations_pct: [0.0, 0.3, 0.6, 1.0]
+  profit_lock:
+    types: [none, static, progressive]
+    alphas: [0.3, 0.5, 0.7]
+    betas: [0.1, 0.2, 0.3]
+  max_hold_bars: [60, 120, 240]
 
-      - name: Install dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install numpy pandas pyyaml requests scipy scikit-learn
-          python -c "import numpy, pandas, yaml, requests, scipy, sklearn; \
-            print('deps OK:', numpy.__version__, pandas.__version__)"
+# ── NUEVO: Take Profit Study ──
+take_profit_study:
+  enabled: true
+  short_zone_pct:  [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
+  medium_zone_pct: [0.50, 0.75, 1.0, 1.5, 2.0]
+  long_zone_pct:   [2.0, 3.0, 4.0, 5.0, 7.5, 10.0]
 
-      - name: Write V3 config
-        run: |
-          mkdir -p /tmp/wyt3
-          cat > /tmp/wyt3/config.yml << 'CONFIG_EOF'
-          symbols: []
-          timeframe: 1m
-          days: 60
-          warmup_bars: 300
-          mode: auto
-          direction: both
+# ── NUEVO: Exit Rules Study (BE/PL/Trailing) ──
+exit_study:
+  enabled: true
+  be_trigger_pct: [0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
+  be_offset_pct: [-0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3]
+  pl_alpha: [0.3, 0.5, 0.7]
+  pl_beta: [0.1, 0.2, 0.3]
+  trail_types: [none, atr, pct]
+  trail_activation_pct: [0.0, 0.3, 0.6]
 
-          thresholds:
-            short: 20.0
-            long: 80.0
+# ── Robustez ──
+robustness:
+  wfo_folds: 4
+  wfo_embargo_bars: 60
+  mc_iterations: 500
+  bootstrap_iterations: 500
+  bootstrap_block_size: 10
+  pbo_partitions: 10
 
-          costs:
-            commission_bps: 4.0
-            slippage_bps:   2.0
-            spread_bps:     1.0
+# ── Inteligencia ──
+intelligence:
+  curve_stride: 20
+  wait_lookahead_bars: 60
+  wait_price_threshold_bps: 5.0
+  competition_window_seconds: 1800
+  first_passage_levels_pct: [0.05, 0.10, 0.20, 0.30, 0.50, 0.75, 1.0, 1.5, 2.0, 3.0]
+  hourly_min_n: 30
+  hourly_alpha: 0.05
 
-          optimization:
-            break_even:
-              triggers_pct: [0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
-              offsets_pct: [-0.3, -0.2, -0.1, 0.0, 0.1, 0.2]
-              trigger_types: [pct, atr, score, time]
-            take_profit:
-              rr_levels: [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
-              pct_levels_auto: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
-              pct_levels_manual: [0.50, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0]
-            stop_loss:
-              atr_levels: [1.0, 1.5, 2.0, 2.5, 3.0, 3.5]
-            trailing:
-              types: [none, atr, pct, score]
-              atr_distances: [0.5, 1.0, 1.5, 2.0]
-              pct_distances: [0.3, 0.5, 0.8, 1.2]
-              activations_pct: [0.0, 0.3, 0.6, 1.0]
-            profit_lock:
-              types: [none, static, progressive]
-              alphas: [0.3, 0.5, 0.7]
-              betas: [0.1, 0.2, 0.3]
-            max_hold_bars: [60, 120, 240]
+multi_timeframe:
+  enabled: true
+  timeframes: [3m, 5m, 15m, 30m, 1h, 2h, 4h]
 
-          robustness:
-            wfo_folds: 4
-            wfo_embargo_bars: 60
-            mc_iterations: 500
-            bootstrap_iterations: 500
-            bootstrap_block_size: 10
+classification:
+  method: clustering
+  k_candidates: [2, 3, 4]
+  min_assets_for_clustering: 3
+  fallback_quality_min: 50.0
+  min_trades: 10
+  concentration_max: 0.70
 
-          intelligence:
-            curve_stride: 20
-            wait_lookahead_bars: 60
-            wait_price_threshold_bps: 5.0
-            competition_window_seconds: 1800
-            first_passage_levels_pct: [0.05, 0.10, 0.20, 0.30, 0.50, 0.75, 1.0, 1.5, 2.0, 3.0]
-            hourly_min_n: 30
-            hourly_alpha: 0.05
+output:
+  dir: results
 
-          multi_timeframe:
-            enabled: true
-            timeframes: [3m, 5m, 15m, 30m, 1h, 2h, 4h]
-
-          classification:
-            method: clustering
-            k_candidates: [2, 3, 4]
-            min_assets_for_clustering: 3
-            fallback_quality_min: 50.0
-            min_trades: 10
-            concentration_max: 0.70
-
-          output:
-            dir: results
-          runtime:
-            n_workers: 0
-          CONFIG_EOF
-          echo "── config materializada ──"
-          head -n 20 /tmp/wyt3/config.yml
-
-      - name: Compute sanitized cache key
-        id: cache-key
-        run: |
-          SANITIZED="${WYT_SYMBOLS//,/-}"
-          SANITIZED="${SANITIZED//\//-}"
-          KEY="wyt3-${SANITIZED}-${WYT_DAYS}"
-          echo "key=${KEY}" >> "$GITHUB_OUTPUT"
-          echo "Cache key: ${KEY}"
-
-      - name: Cache market data
-        uses: actions/cache@v4
-        continue-on-error: true
-        with:
-          path: cache/
-          key: ${{ steps.cache-key.outputs.key }}
-          restore-keys: |
-            wyt3-
-
-      - name: Run WagnerYoungToysV3
-        run: |
-          python WagnerYoungToysV3.py \
-            --config /tmp/wyt3/config.yml \
-            --symbols "$WYT_SYMBOLS" \
-            --days "$WYT_DAYS" \
-            --threshold "$WYT_THRESHOLD" \
-            --mode "$WYT_MODE" \
-            --direction "$WYT_DIRECTION"
-
-      - name: Print master report to log
-        if: always()
-        run: |
-          echo "═══════════ MASTER REPORT ═══════════"
-          if [ -f results/MASTER_REPORT.txt ]; then
-            cat results/MASTER_REPORT.txt
-          else
-            echo "(no master report)"
-          fi
-          echo ""
-          echo "═══════════ SCANNER PROFILE ═══════════"
-          if [ -f results/scanner_profile.json ]; then
-            head -n 120 results/scanner_profile.json
-            echo "... (truncated)"
-          fi
-
-      - name: Upload results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: wyt3-results-${{ github.run_number }}
-          path: results/
-          retention-days: 30
-          if-no-files-found: warn
-
-      - name: Upload cache snapshot
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: wyt3-cache-${{ github.run_number }}
-          path: cache/
-          retention-days: 7
-          if-no-files-found: ignore
+runtime:
+  n_workers: 0
