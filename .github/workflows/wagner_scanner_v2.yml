@@ -1,0 +1,93 @@
+# ══════════════════════════════════════════════════════════════════════
+# Wagner Scanner V2 — GitHub Actions
+# ══════════════════════════════════════════════════════════════════════
+
+name: Wagner Scanner V2 — Live Detection
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+    inputs:
+      threshold:
+        description: 'Score threshold (25=less selective, 20=more selective)'
+        default: '25'
+      assets:
+        description: 'Focus assets comma-separated (empty = all B_PROVISIONAL)'
+        default: ''
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      WSC_THRESHOLD: ${{ github.event.inputs.threshold || '25' }}
+      WSC_ASSETS: ${{ github.event.inputs.assets || '' }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install deps
+        run: pip install numpy pandas pyyaml requests
+
+      - name: Download profile
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: wjt2-results-*
+          path: results/
+          merge-multiple: true
+
+      - name: Download previous seen
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: scanner-v2-seen
+          path: results/
+
+      - name: Verify profile
+        run: |
+          if [ ! -f results/scanner_profile.json ]; then
+            echo "⚠️  No scanner_profile.json — run WagnerJunkToys2 first"
+            exit 1
+          fi
+          echo "Profile: $(wc -c < results/scanner_profile.json) bytes"
+
+      - name: Run scanner
+        run: |
+          ARGS="--config wagner_scanner_v2.yml --once --threshold $WSC_THRESHOLD"
+          if [ -n "$WSC_ASSETS" ]; then
+            ARGS="$ARGS --assets $WSC_ASSETS"
+          fi
+          python wagner_scanner_v2.py $ARGS
+
+      - name: Print signals
+        if: always()
+        run: |
+          if [ -f results/live_signals.txt ]; then
+            cat results/live_signals.txt
+          fi
+
+      - name: Upload signals
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scanner-v2-signals-${{ github.run_number }}
+          path: results/live_signals.*
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Upload seen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: scanner-v2-seen
+          path: results/.seen_signals.json
+          retention-days: 7
+          if-no-files-found: ignore
