@@ -1,20 +1,11 @@
 # ══════════════════════════════════════════════════════════════════════════
-# Wagner Young Toys V3.2 — GitHub Actions Workflow
+# Wagner Young Toys V3 — GitHub Actions Workflow
 # ══════════════════════════════════════════════════════════════════════════
-# Ubicación: .github/workflows/wagner_young_toys_v3.yml
-# 
-# Ejecuta el laboratorio de investigación V3.2 con:
-#   - Diferenciación de signal_mode (contrarian vs momentum)
-#   - Take Profit study por zonas (short/medium/long)
-#   - Exit rules study (BE/PL/trailing)
-#   - Time-to-next-trade estimation
-#   - Score ablation
-#   - Scanner-ready ranking
-#
+# Ejecuta el laboratorio de investigación V3.
 # Genera: results/scanner_profile.json + MASTER_REPORT.txt + details_*.txt
 # ══════════════════════════════════════════════════════════════════════════
 
-name: Wagner Young Toys V3.2 — Research Lab
+name: Wagner Young Toys V3 — Research Lab
 
 on:
   schedule:
@@ -30,7 +21,7 @@ on:
         required: false
         default: '60'
       threshold:
-        description: 'Score threshold LOW'
+        description: 'Score threshold SHORT'
         required: false
         default: '20'
       mode:
@@ -41,24 +32,19 @@ on:
         description: 'Dirección: short | long | both'
         required: false
         default: 'both'
-      signal_mode:
-        description: 'Signal mode: contrarian | momentum | both'
-        required: false
-        default: 'both'
 
 jobs:
   research:
-    name: Research Lab V3.2
+    name: Research Lab V3
     runs-on: ubuntu-latest
     timeout-minutes: 300
 
     env:
-      WYT_SYMBOLS:     ${{ github.event.inputs.symbols     || 'XRP,DOGE' }}
-      WYT_DAYS:        ${{ github.event.inputs.days        || '60' }}
-      WYT_THRESHOLD:   ${{ github.event.inputs.threshold   || '20' }}
-      WYT_MODE:        ${{ github.event.inputs.mode        || 'auto' }}
-      WYT_DIRECTION:   ${{ github.event.inputs.direction   || 'both' }}
-      WYT_SIGNAL_MODE: ${{ github.event.inputs.signal_mode || 'both' }}
+      WYT_SYMBOLS:   ${{ github.event.inputs.symbols   || 'XRP,DOGE' }}
+      WYT_DAYS:      ${{ github.event.inputs.days      || '60' }}
+      WYT_THRESHOLD: ${{ github.event.inputs.threshold || '20' }}
+      WYT_MODE:      ${{ github.event.inputs.mode      || 'auto' }}
+      WYT_DIRECTION: ${{ github.event.inputs.direction || 'both' }}
       PYTHONUNBUFFERED: '1'
 
     steps:
@@ -78,27 +64,90 @@ jobs:
           python -c "import numpy, pandas, yaml, requests, scipy, sklearn; \
             print('deps OK:', numpy.__version__, pandas.__version__)"
 
-      # ─────────────────────────────────────────────────────────────────
-      # El config se lee desde el repo (wagner_young_toys_v3.yml en raíz)
-      # ─────────────────────────────────────────────────────────────────
-      - name: Verify config exists
+      - name: Write V3 config
         run: |
-          if [ ! -f wagner_young_toys_v3.yml ]; then
-            echo "❌ ERROR: wagner_young_toys_v3.yml not found in repo root"
-            exit 1
-          fi
-          echo "✓ config found"
-          head -n 15 wagner_young_toys_v3.yml
+          mkdir -p /tmp/wyt3
+          cat > /tmp/wyt3/config.yml << 'CONFIG_EOF'
+          symbols: []
+          timeframe: 1m
+          days: 60
+          warmup_bars: 300
+          mode: auto
+          direction: both
 
-      # ─────────────────────────────────────────────────────────────────
-      # Cache de datos de mercado (evita re-descargar cada run)
-      # ─────────────────────────────────────────────────────────────────
+          thresholds:
+            short: 20.0
+            long: 80.0
+
+          costs:
+            commission_bps: 4.0
+            slippage_bps:   2.0
+            spread_bps:     1.0
+
+          optimization:
+            break_even:
+              triggers_pct: [0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
+              offsets_pct: [-0.3, -0.2, -0.1, 0.0, 0.1, 0.2]
+              trigger_types: [pct, atr, score, time]
+            take_profit:
+              rr_levels: [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
+              pct_levels_auto: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
+              pct_levels_manual: [0.50, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0]
+            stop_loss:
+              atr_levels: [1.0, 1.5, 2.0, 2.5, 3.0, 3.5]
+            trailing:
+              types: [none, atr, pct, score]
+              atr_distances: [0.5, 1.0, 1.5, 2.0]
+              pct_distances: [0.3, 0.5, 0.8, 1.2]
+              activations_pct: [0.0, 0.3, 0.6, 1.0]
+            profit_lock:
+              types: [none, static, progressive]
+              alphas: [0.3, 0.5, 0.7]
+              betas: [0.1, 0.2, 0.3]
+            max_hold_bars: [60, 120, 240]
+
+          robustness:
+            wfo_folds: 4
+            wfo_embargo_bars: 60
+            mc_iterations: 500
+            bootstrap_iterations: 500
+            bootstrap_block_size: 10
+
+          intelligence:
+            curve_stride: 20
+            wait_lookahead_bars: 60
+            wait_price_threshold_bps: 5.0
+            competition_window_seconds: 1800
+            first_passage_levels_pct: [0.05, 0.10, 0.20, 0.30, 0.50, 0.75, 1.0, 1.5, 2.0, 3.0]
+            hourly_min_n: 30
+            hourly_alpha: 0.05
+
+          multi_timeframe:
+            enabled: true
+            timeframes: [3m, 5m, 15m, 30m, 1h, 2h, 4h]
+
+          classification:
+            method: clustering
+            k_candidates: [2, 3, 4]
+            min_assets_for_clustering: 3
+            fallback_quality_min: 50.0
+            min_trades: 10
+            concentration_max: 0.70
+
+          output:
+            dir: results
+          runtime:
+            n_workers: 0
+          CONFIG_EOF
+          echo "── config materializada ──"
+          head -n 20 /tmp/wyt3/config.yml
+
       - name: Compute sanitized cache key
         id: cache-key
         run: |
           SANITIZED="${WYT_SYMBOLS//,/-}"
           SANITIZED="${SANITIZED//\//-}"
-          KEY="wyt3-${SANITIZED}-${WYT_DAYS}-${WYT_SIGNAL_MODE}"
+          KEY="wyt3-${SANITIZED}-${WYT_DAYS}"
           echo "key=${KEY}" >> "$GITHUB_OUTPUT"
           echo "Cache key: ${KEY}"
 
@@ -111,24 +160,17 @@ jobs:
           restore-keys: |
             wyt3-
 
-      # ─────────────────────────────────────────────────────────────────
-      # Ejecutar el laboratorio V3.2
-      # ─────────────────────────────────────────────────────────────────
-      - name: Run WagnerYoungToysV3 (V3.2)
+      - name: Run WagnerYoungToysV3
         run: |
           python WagnerYoungToysV3.py \
-            --config wagner_young_toys_v3.yml \
+            --config /tmp/wyt3/config.yml \
             --symbols "$WYT_SYMBOLS" \
             --days "$WYT_DAYS" \
             --threshold "$WYT_THRESHOLD" \
             --mode "$WYT_MODE" \
-            --direction "$WYT_DIRECTION" \
-            --signal-mode "$WYT_SIGNAL_MODE"
+            --direction "$WYT_DIRECTION"
 
-      # ─────────────────────────────────────────────────────────────────
-      # Mostrar resultados en el log
-      # ─────────────────────────────────────────────────────────────────
-      - name: Print master report
+      - name: Print master report to log
         if: always()
         run: |
           echo "═══════════ MASTER REPORT ═══════════"
@@ -140,15 +182,10 @@ jobs:
           echo ""
           echo "═══════════ SCANNER PROFILE ═══════════"
           if [ -f results/scanner_profile.json ]; then
-            head -n 150 results/scanner_profile.json
+            head -n 120 results/scanner_profile.json
             echo "... (truncated)"
-          else
-            echo "(no scanner profile)"
           fi
 
-      # ─────────────────────────────────────────────────────────────────
-      # Upload artifacts
-      # ─────────────────────────────────────────────────────────────────
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
