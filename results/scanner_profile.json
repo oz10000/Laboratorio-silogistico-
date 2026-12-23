@@ -1,0 +1,567 @@
+{
+  "generated_at": "2026-12-22T22:21:18.790338+00:00",
+  "version": "2.0",
+  "source": "WagnerJunkToys2",
+  "assets": {
+    "ATOM": {
+      "symbol": "ATOM",
+      "classification": "C",
+      "classification_reason": "Red flags: WFO consistency LOW",
+      "red_flags": ["WFO consistency LOW"],
+      "quality_index": 56.5,
+      "predictability_index": 47.4,
+      "quality_components": {
+        "pf": 15.15, "exp": 3.29, "dd": 8.06, "sharpe": 10.0,
+        "recovery": 5.78, "conc": 9.12, "wfo": 1.0,
+        "mc_p05": 3.08, "bs_p05": 1.02, "premium": 0.0
+      },
+      "predictability_components": {
+        "wfo_consistency": 2.5, "mc_p05": 12.33, "bs_p05": 3.05,
+        "low_conc": 13.68, "chosen_best": 10.0, "edge_stable": 5.85
+      },
+      "best_config": {
+        "sl_atr_mult": 2.5, "tp_rr": 2.5,
+        "be_trigger_pct": 0.2, "be_offset_pct": 0.2,
+        "trail_mode": "activation", "trail_activation_pct": 0.6,
+        "trail_dist_atr": 1.0
+      },
+      "metrics": {
+        "N": 25, "WR": 64.0, "PF": 3.787, "Exp_bps": 21.956,
+        "Sharpe": 24.208, "Sortino": 170.787, "DD": -0.97,
+        "AvgBars": 15.1, "MaxBars": 42,
+        "AvgWin_bps": 46.61, "AvgLoss_bps": -21.88,
+        "MAE_pct": 0.064, "MFE_pct": 0.374,
+        "Recovery": 5.78, "Calmar": 5.78,
+        "Profit_net_pct": 5.62, "Ulcer": 0.33,
+        "Longs": 0, "Shorts": 25, "Concentration": 0.088
+      },
+      "temporal": {
+        "avg_time_to_tp": 17.8, "avg_time_to_sl": 12.6,
+        "avg_time_to_be": 7.8, "avg_time_to_trail": 15.4,
+        "avg_edge_half_life": 7.8, "avg_mfe_time": 11.4,
+        "avg_mae_time": 3.2, "avg_bars": 15.1,
+        "time_to_mfe_ratio": 0.757, "n_trades": 25
+      },
+      "wait": {
+        "n_trades": 25, "opportunity_cost_avg": 4.38,
+        "wait_was_better_pct": 4.0, "avg_depth_diff": 0.84
+      },
+      "premium": {
+        "n_trades": 25, "n_excepcional": 0, "n_pobre": 3,
+        "n_normal": 22, "avg_premium": 0.0, "premium_pct": 0.0
+      },
+      "robustness": {
+        "wfo_consistency": "LOW", "wfo_pf_std": 2.671,
+        "mc_pf_p05": 1.849, "bs_exp_p05": 10.16
+      },
+      "competition": { "chosen_was_best_pct": 100, "n_trades": 0 },
+      "filters": {
+        "best_hours_utc": [1, 14, 18, 15, 22, 16, 23, 5],
+        "best_dows": ["Mon", "Sun", "Fri", "Wed", "Tue"]
+      },
+      "profile": {
+        "n_bars": 187500, "volatility": 0.00126451,
+        "atr_pct": 0.086, "amplitude_pct": 0.049,
+        "signal_freq": 0.325, "n_signals": 61,
+        "avg_gap_bars": 2883.23,
+        "score_mean": 50.385, "score_std": 11.457,
+        "score_p05": 32.1, "score_p95": 69.43,
+        "score_slope_std": 5.6739,
+        "return_skew": 0.055, "return_kurtosis": 97.321,
+        "autocorr_1": -0.0192
+      },
+      "expected_frequency_per_day": 0.192,
+      "expected_avg_gap_bars": 2883.23
+    },
+    "BTC": {
+      "symbol": "BTC",
+      "classification": "C",
+      "classification_reason": "Red flags: WFO consistency LOW",
+      "red_flags": ["WFO consistency LOW"],
+      "quality_index": 57.09,
+      "predictability_index": 43.74,
+      "quality_components": {
+        "pf": 14.93, "exp": 4.14, "dd": 9.32, "sharpe": 10.0,
+        "recovery": 9.0, "conc": 6.7, "wfo": 1.0,
+        "mc_p05": 1.55, "bs_p05": 0.0, "premium": 0.46
+      },
+      "predictability_components": {
+        "wfo_consistency": 2.5, "mc_p05": 6.19, "bs_p05": 0.0,
+        "low_conc": 10.05, "chosen_best": 10.0, "edge_stable": 15.0
+      },
+      "best_config": {
+        "sl_atr_mult": 2.5, "tp_rr": 3.0,
+        "be_trigger_pct": 0.2, "be_offset_pct": 0.1,
+        "trail_mode": "none", "trail_activation_pct": 0.0,
+        "trail_dist_atr": 0.0
+      },
+      "metrics": {
+        "N": 11, "WR": 45.45, "PF": 3.732, "Exp_bps": 27.6,
+        "Sharpe": 17.389, "Sortino": 320.23, "DD": -0.34,
+        "AvgBars": 96.1, "MaxBars": 300,
+        "AvgWin_bps": 82.95, "AvgLoss_bps": -18.52,
+        "MAE_pct": 0.138, "MFE_pct": 0.488,
+        "Recovery": 8.999, "Calmar": 8.999,
+        "Profit_net_pct": 3.057, "Ulcer": 0.158,
+        "Longs": 0, "Shorts": 11, "Concentration": 0.33
+      },
+      "temporal": {
+        "avg_time_to_tp": 127.8, "avg_time_to_sl": 69.7,
+        "avg_time_to_be": 26.9, "avg_time_to_trail": -1,
+        "avg_edge_half_life": 12.3, "avg_mfe_time": 73.6,
+        "avg_mae_time": 31.5, "avg_bars": 96.1,
+        "time_to_mfe_ratio": 0.766, "n_trades": 11
+      },
+      "wait": {
+        "n_trades": 11, "opportunity_cost_avg": 3.76,
+        "wait_was_better_pct": 9.1, "avg_depth_diff": 0.74
+      },
+      "premium": {
+        "n_trades": 11, "n_excepcional": 1, "n_pobre": 1,
+        "n_normal": 9, "avg_premium": 0.0, "premium_pct": 9.1
+      },
+      "robustness": {
+        "wfo_consistency": "LOW", "wfo_pf_std": 2.92,
+        "mc_pf_p05": 0.929, "bs_exp_p05": -1.065
+      },
+      "competition": { "chosen_was_best_pct": 100, "n_trades": 0 },
+      "filters": {
+        "best_hours_utc": [13, 22, 7],
+        "best_dows": ["Fri", "Mon", "Tue"]
+      },
+      "profile": {
+        "n_bars": 187500, "volatility": 0.00074053,
+        "atr_pct": 0.0609, "amplitude_pct": 0.0605,
+        "signal_freq": 0.128, "n_signals": 24,
+        "avg_gap_bars": 5735.3,
+        "score_mean": 50.377, "score_std": 10.166,
+        "score_p05": 34.4, "score_p95": 67.22,
+        "score_slope_std": 5.017,
+        "return_skew": 0.749, "return_kurtosis": 74.576,
+        "autocorr_1": 0.0361
+      },
+      "expected_frequency_per_day": 0.085,
+      "expected_avg_gap_bars": 5735.3
+    },
+    "DOGE": {
+      "symbol": "DOGE",
+      "classification": "C",
+      "classification_reason": "Quality 44.6 o Pred 40.0 por debajo de umbral B",
+      "red_flags": [],
+      "quality_index": 44.65,
+      "predictability_index": 39.96,
+      "quality_components": {
+        "pf": 10.69, "exp": 4.52, "dd": 6.88, "sharpe": 6.64,
+        "recovery": 3.48, "conc": 6.03, "wfo": 5.0,
+        "mc_p05": 1.13, "bs_p05": 0.0, "premium": 0.28
+      },
+      "predictability_components": {
+        "wfo_consistency": 12.5, "mc_p05": 4.51, "bs_p05": 0.0,
+        "low_conc": 9.04, "chosen_best": 10.0, "edge_stable": 3.9
+      },
+      "best_config": {
+        "sl_atr_mult": 3.0, "tp_rr": 1.0,
+        "be_trigger_pct": 0.0, "be_offset_pct": 0.0,
+        "trail_mode": "none", "trail_activation_pct": 0.0,
+        "trail_dist_atr": 0.0
+      },
+      "metrics": {
+        "N": 18, "WR": 72.22, "PF": 2.673, "Exp_bps": 30.139,
+        "Sharpe": 9.959, "Sortino": 58.288, "DD": -1.56,
+        "AvgBars": 36.3, "MaxBars": 147,
+        "AvgWin_bps": 66.68, "AvgLoss_bps": -64.86,
+        "MAE_pct": 0.319, "MFE_pct": 0.542,
+        "Recovery": 3.481, "Calmar": 3.481,
+        "Profit_net_pct": 5.438, "Ulcer": 0.603,
+        "Longs": 0, "Shorts": 18, "Concentration": 0.397
+      },
+      "temporal": {
+        "avg_time_to_tp": 41.5, "avg_time_to_sl": 22.8,
+        "avg_time_to_be": -1, "avg_time_to_trail": -1,
+        "avg_edge_half_life": 5.2, "avg_mfe_time": 29.9,
+        "avg_mae_time": 11.6, "avg_bars": 36.3,
+        "time_to_mfe_ratio": 0.824, "n_trades": 18
+      },
+      "wait": {
+        "n_trades": 18, "opportunity_cost_avg": 4.22,
+        "wait_was_better_pct": 11.1, "avg_depth_diff": 0.81
+      },
+      "premium": {
+        "n_trades": 18, "n_excepcional": 1, "n_pobre": 1,
+        "n_normal": 16, "avg_premium": 0.0, "premium_pct": 5.6
+      },
+      "robustness": {
+        "wfo_consistency": "MEDIUM", "wfo_pf_std": 1.431,
+        "mc_pf_p05": 0.677, "bs_exp_p05": -9.056
+      },
+      "competition": { "chosen_was_best_pct": 100, "n_trades": 0 },
+      "filters": {
+        "best_hours_utc": [1, 18, 5, 23, 22, 11, 16, 7],
+        "best_dows": ["Wed", "Sun", "Mon", "Fri", "Thu"]
+      },
+      "profile": {
+        "n_bars": 187500, "volatility": 0.00109352,
+        "atr_pct": 0.0949, "amplitude_pct": 0.079,
+        "signal_freq": 0.245, "n_signals": 46,
+        "avg_gap_bars": 3602.18,
+        "score_mean": 50.375, "score_std": 10.925,
+        "score_p05": 32.94, "score_p95": 68.27,
+        "score_slope_std": 5.5867,
+        "return_skew": -4.324, "return_kurtosis": 412.307,
+        "autocorr_1": -0.0192
+      },
+      "expected_frequency_per_day": 0.138,
+      "expected_avg_gap_bars": 3602.18
+    },
+    "GRT": {
+      "symbol": "GRT",
+      "classification": "C",
+      "classification_reason": "Red flags: WFO consistency LOW",
+      "red_flags": ["WFO consistency LOW"],
+      "quality_index": 52.82,
+      "predictability_index": 42.76,
+      "quality_components": {
+        "pf": 12.91, "exp": 3.18, "dd": 7.84, "sharpe": 10.0,
+        "recovery": 5.64, "conc": 9.03, "wfo": 1.0,
+        "mc_p05": 2.54, "bs_p05": 0.68, "premium": 0.0
+      },
+      "predictability_components": {
+        "wfo_consistency": 2.5, "mc_p05": 10.17, "bs_p05": 2.04,
+        "low_conc": 13.54, "chosen_best": 10.0, "edge_stable": 4.5
+      },
+      "best_config": {
+        "sl_atr_mult": 3.0, "tp_rr": 3.0,
+        "be_trigger_pct": 0.1, "be_offset_pct": 0.0,
+        "trail_mode": "activation", "trail_activation_pct": 0.3,
+        "trail_dist_atr": 1.0
+      },
+      "metrics": {
+        "N": 28, "WR": 50.0, "PF": 3.227, "Exp_bps": 21.176,
+        "Sharpe": 18.088, "Sortino": 49.62, "DD": -1.08,
+        "AvgBars": 11.0, "MaxBars": 39,
+        "AvgWin_bps": 61.37, "AvgLoss_bps": -19.01,
+        "MAE_pct": 0.092, "MFE_pct": 0.386,
+        "Recovery": 5.64, "Calmar": 5.64,
+        "Profit_net_pct": 6.071, "Ulcer": 0.369,
+        "Longs": 0, "Shorts": 28, "Concentration": 0.097
+      },
+      "temporal": {
+        "avg_time_to_tp": 9.5, "avg_time_to_sl": 11.2,
+        "avg_time_to_be": 3.6, "avg_time_to_trail": 4.6,
+        "avg_edge_half_life": 6.0, "avg_mfe_time": 6.3,
+        "avg_mae_time": 2.0, "avg_bars": 11.0,
+        "time_to_mfe_ratio": 0.571, "n_trades": 28
+      },
+      "wait": {
+        "n_trades": 28, "opportunity_cost_avg": 7.52,
+        "wait_was_better_pct": 10.7, "avg_depth_diff": 1.46
+      },
+      "premium": {
+        "n_trades": 28, "n_excepcional": 0, "n_pobre": 4,
+        "n_normal": 24, "avg_premium": 0.0, "premium_pct": 0.0
+      },
+      "robustness": {
+        "wfo_consistency": "LOW", "wfo_pf_std": 2.131,
+        "mc_pf_p05": 1.526, "bs_exp_p05": 6.804
+      },
+      "competition": { "chosen_was_best_pct": 100, "n_trades": 0 },
+      "filters": {
+        "best_hours_utc": [1, 3, 5, 2, 12],
+        "best_dows": ["Thu", "Sun", "Mon", "Tue"]
+      },
+      "profile": {
+        "n_bars": 187500, "volatility": 0.00143148,
+        "atr_pct": 0.0572, "amplitude_pct": 0.0193,
+        "signal_freq": 0.491, "n_signals": 92,
+        "avg_gap_bars": 1562.47,
+        "score_mean": 50.287, "score_std": 10.818,
+        "score_p05": 32.81, "score_p95": 68.29,
+        "score_slope_std": 4.5177,
+        "return_skew": -0.105, "return_kurtosis": 31.069,
+        "autocorr_1": -0.0025
+      },
+      "expected_frequency_per_day": 0.215,
+      "expected_avg_gap_bars": 1562.47
+    },
+    "LINK": {
+      "symbol": "LINK",
+      "classification": "C",
+      "classification_reason": "Quality 49.0 o Pred 43.9 por debajo de umbral B",
+      "red_flags": [],
+      "quality_index": 48.99,
+      "predictability_index": 43.85,
+      "quality_components": {
+        "pf": 10.42, "exp": 5.86, "dd": 5.82, "sharpe": 7.57,
+        "recovery": 5.2, "conc": 7.53, "wfo": 5.0,
+        "mc_p05": 1.6, "bs_p05": 0.0, "premium": 0.0
+      },
+      "predictability_components": {
+        "wfo_consistency": 12.5, "mc_p05": 6.38, "bs_p05": 0.0,
+        "low_conc": 11.29, "chosen_best": 10.0, "edge_stable": 3.67
+      },
+      "best_config": {
+        "sl_atr_mult": 2.5, "tp_rr": 2.0,
+        "be_trigger_pct": 0.0, "be_offset_pct": 0.0,
+        "trail_mode": "none", "trail_activation_pct": 0.0,
+        "trail_dist_atr": 0.0
+      },
+      "metrics": {
+        "N": 27, "WR": 55.56, "PF": 2.604, "Exp_bps": 39.077,
+        "Sharpe": 11.356, "Sortino": 59.948, "DD": -2.09,
+        "AvgBars": 65.4, "MaxBars": 814,
+        "AvgWin_bps": 114.18, "AvgLoss_bps": -54.81,
+        "MAE_pct": 0.364, "MFE_pct": 0.693,
+        "Recovery": 5.195, "Calmar": 5.195,
+        "Profit_net_pct": 10.844, "Ulcer": 0.799,
+        "Longs": 0, "Shorts": 27, "Concentration": 0.247
+      },
+      "temporal": {
+        "avg_time_to_tp": 104.5, "avg_time_to_sl": 16.6,
+        "avg_time_to_be": -1, "avg_time_to_trail": -1,
+        "avg_edge_half_life": 4.9, "avg_mfe_time": 51.6,
+        "avg_mae_time": 34.7, "avg_bars": 65.4,
+        "time_to_mfe_ratio": 0.789, "n_trades": 27
+      },
+      "wait": {
+        "n_trades": 27, "opportunity_cost_avg": 4.1,
+        "wait_was_better_pct": 3.7, "avg_depth_diff": 0.74
+      },
+      "premium": {
+        "n_trades": 27, "n_excepcional": 0, "n_pobre": 0,
+        "n_normal": 27, "avg_premium": 0.0, "premium_pct": 0.0
+      },
+      "robustness": {
+        "wfo_consistency": "MEDIUM", "wfo_pf_std": 1.462,
+        "mc_pf_p05": 0.957, "bs_exp_p05": -1.214
+      },
+      "competition": { "chosen_was_best_pct": 100, "n_trades": 0 },
+      "filters": {
+        "best_hours_utc": [2, 11, 7, 13, 21, 16, 0, 10],
+        "best_dows": ["Tue", "Thu", "Sun", "Mon", "Sat"]
+      },
+      "profile": {
+        "n_bars": 187500, "volatility": 0.00109847,
+        "atr_pct": 0.1117, "amplitude_pct": 0.0991,
+        "signal_freq": 0.421, "n_signals": 79,
+        "avg_gap_bars": 2186.72,
+        "score_mean": 50.384, "score_std": 10.487,
+        "score_p05": 33.66, "score_p95": 67.48,
+        "score_slope_std": 5.4203,
+        "return_skew": -2.426, "return_kurtosis": 190.191,
+        "autocorr_1": -0.0057
+      },
+      "expected_frequency_per_day": 0.208,
+      "expected_avg_gap_bars": 2186.72
+    },
+    "SOL": {
+      "symbol": "SOL",
+      "classification": "C",
+      "classification_reason": "Quality 48.8 o Pred 48.9 por debajo de umbral B",
+      "red_flags": [],
+      "quality_index": 48.8,
+      "predictability_index": 48.85,
+      "quality_components": {
+        "pf": 8.53, "exp": 2.0, "dd": 8.56, "sharpe": 9.69,
+        "recovery": 4.13, "conc": 9.26, "wfo": 5.0,
+        "mc_p05": 1.63, "bs_p05": 0.0, "premium": 0.0
+      },
+      "predictability_components": {
+        "wfo_consistency": 12.5, "mc_p05": 6.53, "bs_p05": 0.0,
+        "low_conc": 13.89, "chosen_best": 10.0, "edge_stable": 5.92
+      },
+      "best_config": {
+        "sl_atr_mult": 3.0, "tp_rr": 1.0,
+        "be_trigger_pct": 0.2, "be_offset_pct": 0.2,
+        "trail_mode": "activation", "trail_activation_pct": 0.6,
+        "trail_dist_atr": 1.0
+      },
+      "metrics": {
+        "N": 22, "WR": 63.64, "PF": 2.133, "Exp_bps": 13.317,
+        "Sharpe": 14.537, "Sortino": 73.496, "DD": -0.72,
+        "AvgBars": 18.6, "MaxBars": 49,
+        "AvgWin_bps": 39.4, "AvgLoss_bps": -32.33,
+        "MAE_pct": 0.211, "MFE_pct": 0.434,
+        "Recovery": 4.13, "Calmar": 4.13,
+        "Profit_net_pct": 2.957, "Ulcer": 0.232,
+        "Longs": 0, "Shorts": 22, "Concentration": 0.074
+      },
+      "temporal": {
+        "avg_time_to_tp": 24.8, "avg_time_to_sl": 14.3,
+        "avg_time_to_be": 7.3, "avg_time_to_trail": 11.4,
+        "avg_edge_half_life": 7.9, "avg_mfe_time": 12.8,
+        "avg_mae_time": 5.6, "avg_bars": 18.6,
+        "time_to_mfe_ratio": 0.689, "n_trades": 22
+      },
+      "wait": {
+        "n_trades": 22, "opportunity_cost_avg": 2.72,
+        "wait_was_better_pct": 0.0, "avg_depth_diff": 0.53
+      },
+      "premium": {
+        "n_trades": 22, "n_excepcional": 0, "n_pobre": 4,
+        "n_normal": 18, "avg_premium": 0.0, "premium_pct": 0.0
+      },
+      "robustness": {
+        "wfo_consistency": "MEDIUM", "wfo_pf_std": 0.717,
+        "mc_pf_p05": 0.98, "bs_exp_p05": -0.354
+      },
+      "competition": { "chosen_was_best_pct": 100, "n_trades": 0 },
+      "filters": {
+        "best_hours_utc": [9, 10, 23, 18, 15, 1, 3, 17],
+        "best_dows": ["Fri", "Thu", "Wed", "Mon", "Tue"]
+      },
+      "profile": {
+        "n_bars": 187490, "volatility": 0.00098783,
+        "atr_pct": 0.0962, "amplitude_pct": 0.0879,
+        "signal_freq": 0.267, "n_signals": 50,
+        "avg_gap_bars": 3569.92,
+        "score_mean": 50.338, "score_std": 10.846,
+        "score_p05": 33.04, "score_p95": 68.09,
+        "score_slope_std": 5.5072,
+        "return_skew": -1.463, "return_kurtosis": 116.864,
+        "autocorr_1": 0.0112
+      },
+      "expected_frequency_per_day": 0.169,
+      "expected_avg_gap_bars": 3569.92
+    },
+    "UNI": {
+      "symbol": "UNI",
+      "classification": "C",
+      "classification_reason": "Red flags: WFO consistency LOW",
+      "red_flags": ["WFO consistency LOW"],
+      "quality_index": 61.42,
+      "predictability_index": 44.24,
+      "quality_components": {
+        "pf": 18.86, "exp": 5.77, "dd": 7.98, "sharpe": 10.0,
+        "recovery": 5.06, "conc": 8.67, "wfo": 1.0,
+        "mc_p05": 2.68, "bs_p05": 1.4, "premium": 0.0
+      },
+      "predictability_components": {
+        "wfo_consistency": 2.5, "mc_p05": 10.7, "bs_p05": 4.21,
+        "low_conc": 13.0, "chosen_best": 10.0, "edge_stable": 3.82
+      },
+      "best_config": {
+        "sl_atr_mult": 2.5, "tp_rr": 1.0,
+        "be_trigger_pct": 0.8, "be_offset_pct": 0.0,
+        "trail_mode": "none", "trail_activation_pct": 0.0,
+        "trail_dist_atr": 0.0
+      },
+      "metrics": {
+        "N": 13, "WR": 69.23, "PF": 4.716, "Exp_bps": 38.455,
+        "Sharpe": 27.447, "Sortino": 45.904, "DD": -1.01,
+        "AvgBars": 24.6, "MaxBars": 75,
+        "AvgWin_bps": 70.49, "AvgLoss_bps": -33.63,
+        "MAE_pct": 0.373, "MFE_pct": 0.72,
+        "Recovery": 5.062, "Calmar": 5.062,
+        "Profit_net_pct": 5.096, "Ulcer": 0.298,
+        "Longs": 0, "Shorts": 13, "Concentration": 0.133
+      },
+      "temporal": {
+        "avg_time_to_tp": 31.2, "avg_time_to_sl": 9.8,
+        "avg_time_to_be": 23.3, "avg_time_to_trail": -1,
+        "avg_edge_half_life": 5.1, "avg_mfe_time": 17.6,
+        "avg_mae_time": 6.2, "avg_bars": 24.6,
+        "time_to_mfe_ratio": 0.716, "n_trades": 13
+      },
+      "wait": {
+        "n_trades": 13, "opportunity_cost_avg": 3.37,
+        "wait_was_better_pct": 0.0, "avg_depth_diff": 0.63
+      },
+      "premium": {
+        "n_trades": 13, "n_excepcional": 0, "n_pobre": 3,
+        "n_normal": 10, "avg_premium": 0.0, "premium_pct": 0.0
+      },
+      "robustness": {
+        "wfo_consistency": "LOW", "wfo_pf_std": 4.081,
+        "mc_pf_p05": 1.605, "bs_exp_p05": 14.031
+      },
+      "competition": { "chosen_was_best_pct": 100, "n_trades": 0 },
+      "filters": {
+        "best_hours_utc": [3, 1, 16, 9, 17, 14, 21],
+        "best_dows": ["Mon", "Wed", "Tue"]
+      },
+      "profile": {
+        "n_bars": 187500, "volatility": 0.00153186,
+        "atr_pct": 0.1657, "amplitude_pct": 0.1516,
+        "signal_freq": 0.155, "n_signals": 29,
+        "avg_gap_bars": 5726.57,
+        "score_mean": 50.36, "score_std": 10.218,
+        "score_p05": 33.93, "score_p95": 67.05,
+        "score_slope_std": 5.3568,
+        "return_skew": -0.344, "return_kurtosis": 47.294,
+        "autocorr_1": -0.0018
+      },
+      "expected_frequency_per_day": 0.100,
+      "expected_avg_gap_bars": 5726.57
+    },
+    "XRP": {
+      "symbol": "XRP",
+      "classification": "C",
+      "classification_reason": "Quality 30.5 o Pred 44.4 por debajo de umbral B",
+      "red_flags": [],
+      "quality_index": 30.51,
+      "predictability_index": 44.43,
+      "quality_components": {
+        "pf": 5.31, "exp": 0.76, "dd": 5.84, "sharpe": 2.85,
+        "recovery": 0.82, "conc": 8.74, "wfo": 5.0,
+        "mc_p05": 1.04, "bs_p05": 0.0, "premium": 0.14
+      },
+      "predictability_components": {
+        "wfo_consistency": 12.5, "mc_p05": 4.17, "bs_p05": 0.0,
+        "low_conc": 13.11, "chosen_best": 10.0, "edge_stable": 4.65
+      },
+      "best_config": {
+        "sl_atr_mult": 2.0, "tp_rr": 2.5,
+        "be_trigger_pct": 0.1, "be_offset_pct": 0.1,
+        "trail_mode": "none", "trail_activation_pct": 0.0,
+        "trail_dist_atr": 0.0
+      },
+      "metrics": {
+        "N": 34, "WR": 32.35, "PF": 1.327, "Exp_bps": 5.079,
+        "Sharpe": 4.281, "Sortino": 16.651, "DD": -2.08,
+        "AvgBars": 26.6, "MaxBars": 130,
+        "AvgWin_bps": 63.64, "AvgLoss_bps": -22.93,
+        "MAE_pct": 0.122, "MFE_pct": 0.335,
+        "Recovery": 0.821, "Calmar": 0.821,
+        "Profit_net_pct": 1.705, "Ulcer": 0.888,
+        "Longs": 0, "Shorts": 34, "Concentration": 0.126
+      },
+      "temporal": {
+        "avg_time_to_tp": 48.5, "avg_time_to_sl": 16.0,
+        "avg_time_to_be": 4.3, "avg_time_to_trail": -1,
+        "avg_edge_half_life": 6.2, "avg_mfe_time": 19.7,
+        "avg_mae_time": 7.6, "avg_bars": 26.6,
+        "time_to_mfe_ratio": 0.743, "n_trades": 34
+      },
+      "wait": {
+        "n_trades": 34, "opportunity_cost_avg": 3.79,
+        "wait_was_better_pct": 0.0, "avg_depth_diff": 0.72
+      },
+      "premium": {
+        "n_trades": 34, "n_excepcional": 1, "n_pobre": 3,
+        "n_normal": 30, "avg_premium": 0.0, "premium_pct": 2.9
+      },
+      "robustness": {
+        "wfo_consistency": "MEDIUM", "wfo_pf_std": 0.856,
+        "mc_pf_p05": 0.626, "bs_exp_p05": -7.15
+      },
+      "competition": { "chosen_was_best_pct": 100, "n_trades": 0 },
+      "filters": {
+        "best_hours_utc": [23, 11, 19, 13, 18],
+        "best_dows": ["Tue", "Sat", "Thu"]
+      },
+      "profile": {
+        "n_bars": 187488, "volatility": 0.00105739,
+        "atr_pct": 0.1061, "amplitude_pct": 0.1002,
+        "signal_freq": 0.443, "n_signals": 83,
+        "avg_gap_bars": 2054.4,
+        "score_mean": 50.36, "score_std": 10.62,
+        "score_p05": 33.44, "score_p95": 67.77,
+        "score_slope_std": 5.4432,
+        "return_skew": -1.058, "return_kurtosis": 124.495,
+        "autocorr_1": 0.0078
+      },
+      "expected_frequency_per_day": 0.261,
+      "expected_avg_gap_bars": 2054.4
+    }
+  }
+}
