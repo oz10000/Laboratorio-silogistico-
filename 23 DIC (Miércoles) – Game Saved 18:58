@@ -1,0 +1,168 @@
+23 DIC (Miércoles) – Game Saved 18:58
+
+Laboratorio Psilológico
+
+Estado del proyecto: Certificación antes de continuar
+
+Objetivo
+
+Se decidió detener temporalmente el desarrollo del Backtester 3 (3B Corta) para volver a una versión completamente certificada del sistema.
+
+Durante el desarrollo aparecieron diferencias inesperadas entre versiones, cambios en los cálculos, dudas sobre la interpretación de señales Long/Short y resultados inconsistentes entre activos (por ejemplo, un sistema pensado para DOGE y XRP terminó generando resultados sobre BTC y otros activos).
+
+Antes de seguir agregando funciones o corrigiendo código, el objetivo pasa a ser certificar matemáticamente cada componente del laboratorio.
+
+Este documento representa el punto de guardado del proyecto.
+
+---
+
+Filosofía
+
+A partir de este momento:
+
+No se optimiza nada que no haya sido previamente certificado.
+
+Toda modificación deberá demostrar exactamente qué cambió y por qué cambiaron las métricas.
+
+No se aceptarán mejoras aparentes sin poder explicarlas matemáticamente.
+
+---
+
+Etapa 1 – Certificación del Scanner (Wagner Signals)
+
+El primer objetivo consiste en validar el funcionamiento del scanner completo.
+
+Debe verificarse que:
+
+- calcula correctamente el score;
+- ordena correctamente el ranking;
+- el Top 1 realmente representa el activo con mayor prioridad según el modelo;
+- el orden del ranking es estable y reproducible;
+- no existen errores de sincronización entre activos.
+
+En esta etapa no interesa todavía el rendimiento financiero. Solo interesa comprobar que el modelo produce el ranking esperado.
+
+---
+
+Etapa 2 – Backtest del Scanner
+
+Una vez certificado el ranking, se realizará un backtest específico del scanner.
+
+La metodología será simple y estricta:
+
+- en cada instante se calcula el ranking completo;
+- únicamente se selecciona el activo ubicado en el puesto número 1;
+- solamente ese activo podrá abrir una operación;
+- cuando la operación finalice, el proceso vuelve a comenzar.
+
+Con este procedimiento se obtendrán las métricas reales del scanner como sistema de selección de oportunidades.
+
+---
+
+Etapa 3 – Certificación del Backtester 2B Corta
+
+El siguiente paso consiste en volver al Backtester 2B Corta.
+
+Este será considerado la versión de referencia.
+
+Se verificará que:
+
+- todas las señales sean correctas;
+- el Win Rate corresponda exactamente a los cálculos;
+- el Profit Factor coincida con el registro de operaciones;
+- los TP y SL sean respetados;
+- las comisiones estén correctamente descontadas;
+- el slippage esté correctamente aplicado;
+- cada trade pueda reconstruirse desde los datos originales.
+
+El objetivo es demostrar que las métricas publicadas son consecuencia directa de las operaciones ejecutadas.
+
+---
+
+Etapa 4 – Cierre de la versión 2B
+
+Si las verificaciones anteriores son satisfactorias:
+
+- la versión 2B quedará certificada;
+- se congelará el código;
+- se considerará una versión estable y reproducible;
+- pasará a ser la referencia oficial para todas las comparaciones futuras.
+
+A partir de ese momento no volverá a modificarse salvo para corregir errores críticos demostrables.
+
+---
+
+Etapa 5 – Revisión completa del Backtester 3B Corta
+
+Recién entonces comenzará la revisión del Backtester 3.
+
+Antes de modificar una sola línea deberán responderse preguntas fundamentales:
+
+- ¿Qué problema intentaba resolver exactamente esta versión?
+- ¿Qué cálculos fueron modificados?
+- ¿Qué fórmulas cambiaron?
+- ¿Por qué aparecen activos distintos a los originalmente planificados?
+- ¿Por qué un proyecto centrado en DOGE y XRP terminó mostrando resultados sobre BTC y otros activos?
+- ¿Hubo cambios en la lógica Long/Short?
+- ¿Se alteró el orden de evaluación de TP, SL o Time Stop?
+- ¿Se modificó la forma de calcular ATR, score o ranking?
+
+Toda diferencia deberá estar documentada.
+
+---
+
+Etapa 6 – Comparación 2B vs 3B
+
+La comparación no se realizará únicamente mediante métricas finales.
+
+Se realizará trade por trade.
+
+Para cada operación deberá compararse:
+
+- fecha;
+- activo;
+- dirección;
+- precio de entrada;
+- precio de salida;
+- motivo de salida;
+- beneficio o pérdida;
+- duración;
+- diferencias respecto de la versión anterior.
+
+El objetivo es identificar exactamente dónde nace cualquier cambio de rendimiento.
+
+---
+
+Etapa 7 – Certificación final
+
+Cuando ambas versiones hayan sido completamente auditadas se responderán, con evidencia, las siguientes preguntas:
+
+- ¿El scanner funciona correctamente?
+- ¿El ranking agrega valor?
+- ¿El Backtester 2B está matemáticamente certificado?
+- ¿El Backtester 3 corrige errores reales o introduce nuevos problemas?
+- ¿Las diferencias observadas provienen de mejores cálculos o de errores de implementación?
+
+Solo cuando todas estas respuestas estén documentadas se retomará el desarrollo de nuevas funcionalidades.
+
+---
+
+Resultado esperado
+
+Al finalizar este proceso el Laboratorio Psilológico dispondrá de:
+
+- un scanner certificado;
+- un backtest del scanner validado;
+- un Backtester 2B completamente auditado;
+- un Backtester 3 documentado y comprendido;
+- una línea base sólida para futuras optimizaciones (walk-forward, grid search, Monte Carlo y demás técnicas), evitando que cambios posteriores comprometan la validez de los resultados.
+
+Estado del proyecto
+
+Game Saved
+
+Fecha: Miércoles 23 de diciembre
+
+Hora: 18:58
+
+Estado: Se pausa el desarrollo del Backtester 3 para certificar el Scanner Wagner Signals y el Backtester 2B. Una vez completadas ambas certificaciones, se retomará el análisis del Backtester 3 con una base matemática validada y una referencia estable para todas las comparaciones futuras.
