@@ -1,19 +1,38 @@
 #!/usr/bin/env python3
 """
-wagner_streamlit_v2.py — Dashboard + Technical Documentation
-Uso: streamlit run wagner_streamlit_v2.py
+wagner_streamlit_v2.py — Wagner Scanner V2 Dashboard (robust)
+Auto-loads profile from multiple paths, supports upload, demo mode.
 """
 import json
-import pandas as pd
 from pathlib import Path
+
+import pandas as pd
 import streamlit as st
 
-st.set_page_config(page_title="Wagner Scanner V2", page_icon="⚡", layout="wide")
+st.set_page_config(
+    page_title="Wagner Scanner V2",
+    page_icon="⚡",
+    layout="wide",
+)
 
-BASE_DIR = Path(__file__).parent
-RESULTS_DIR = BASE_DIR / "results"
-PROFILE_PATH = RESULTS_DIR / "scanner_profile.json"
-SIGNALS_PATH = RESULTS_DIR / "live_signals.json"
+# ── Path detection (Streamlit Cloud friendly) ──
+try:
+    BASE_DIR = Path(__file__).resolve().parent
+except Exception:
+    BASE_DIR = Path(".")
+
+CANDIDATE_PROFILES = [
+    BASE_DIR / "results" / "scanner_profile.json",
+    BASE_DIR / "scanner_profile.json",
+    Path("results") / "scanner_profile.json",
+    Path("scanner_profile.json"),
+]
+CANDIDATE_SIGNALS = [
+    BASE_DIR / "results" / "live_signals.json",
+    BASE_DIR / "live_signals.json",
+    Path("results") / "live_signals.json",
+    Path("live_signals.json"),
+]
 
 DOW_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -26,28 +45,187 @@ RECLASS_CRITERIA = {
 }
 
 
-@st.cache_data(ttl=60)
-def load_profile():
-    if not PROFILE_PATH.exists():
-        return None
+# ══════════════════════════════════════════════════════════════════════════
+# LOADERS
+# ══════════════════════════════════════════════════════════════════════════
+def find_file(candidates):
+    for p in candidates:
+        if p.exists():
+            return p
+    return None
+
+
+def load_json_from_path(path):
     try:
-        with open(PROFILE_PATH, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return json.load(f)
-    except Exception:
+    except Exception as e:
+        st.error(f"Error reading `{path}`: {e}")
         return None
 
 
-@st.cache_data(ttl=60)
-def load_signals():
-    if not SIGNALS_PATH.exists():
-        return {"signals": [], "idles": [], "info": {}}
+def load_json_uploaded(uploaded_file):
     try:
-        with open(SIGNALS_PATH, encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {"signals": [], "idles": [], "info": {}}
+        return json.loads(uploaded_file.getvalue().decode("utf-8"))
+    except Exception as e:
+        st.error(f"Error parsing uploaded JSON: {e}")
+        return None
 
 
+def demo_profile():
+    """Sample data so the UI works even without a real profile."""
+    return {
+        "generated_at": "2026-12-22T00:00:00 (DEMO)",
+        "version": "2.0",
+        "source": "DEMO",
+        "assets": {
+            "ATOM": {
+                "symbol": "ATOM", "classification": "C",
+                "quality_index": 56.5, "predictability_index": 47.4,
+                "best_config": {
+                    "sl_atr_mult": 2.5, "tp_rr": 2.5,
+                    "be_trigger_pct": 0.2, "be_offset_pct": 0.2,
+                    "trail_mode": "activation", "trail_activation_pct": 0.6,
+                    "trail_dist_atr": 1.0,
+                },
+                "metrics": {
+                    "PF": 3.787, "WR": 64.0, "Exp_bps": 21.956,
+                    "DD": -0.97, "N": 25, "AvgBars": 15.1,
+                    "Concentration": 0.088, "Sharpe": 24.2,
+                },
+                "robustness": {"wfo_consistency": "LOW"},
+                "filters": {"best_hours_utc": [1, 14, 18], "best_dows": ["Mon", "Tue"]},
+                "red_flags": ["WFO consistency LOW"],
+            },
+            "BTC": {
+                "symbol": "BTC", "classification": "C",
+                "quality_index": 57.09, "predictability_index": 43.74,
+                "best_config": {"sl_atr_mult": 2.5, "tp_rr": 3.0, "be_trigger_pct": 0.2,
+                                "be_offset_pct": 0.1, "trail_mode": "none",
+                                "trail_activation_pct": 0.0, "trail_dist_atr": 0.0},
+                "metrics": {"PF": 3.732, "WR": 45.45, "Exp_bps": 27.6,
+                            "DD": -0.34, "N": 11, "AvgBars": 96.1,
+                            "Concentration": 0.33, "Sharpe": 17.4},
+                "robustness": {"wfo_consistency": "LOW"},
+                "filters": {"best_hours_utc": [13, 22, 7], "best_dows": ["Fri", "Mon"]},
+                "red_flags": ["WFO consistency LOW"],
+            },
+            "UNI": {
+                "symbol": "UNI", "classification": "C",
+                "quality_index": 61.42, "predictability_index": 44.24,
+                "best_config": {"sl_atr_mult": 2.5, "tp_rr": 1.0, "be_trigger_pct": 0.8,
+                                "be_offset_pct": 0.0, "trail_mode": "none",
+                                "trail_activation_pct": 0.0, "trail_dist_atr": 0.0},
+                "metrics": {"PF": 4.716, "WR": 69.23, "Exp_bps": 38.455,
+                            "DD": -1.01, "N": 13, "AvgBars": 24.6,
+                            "Concentration": 0.133, "Sharpe": 27.4},
+                "robustness": {"wfo_consistency": "LOW"},
+                "filters": {"best_hours_utc": [3, 1, 16], "best_dows": ["Mon", "Wed"]},
+                "red_flags": ["WFO consistency LOW"],
+            },
+            "DOGE": {
+                "symbol": "DOGE", "classification": "C",
+                "quality_index": 44.65, "predictability_index": 39.96,
+                "best_config": {"sl_atr_mult": 3.0, "tp_rr": 1.0, "be_trigger_pct": 0.0,
+                                "be_offset_pct": 0.0, "trail_mode": "none",
+                                "trail_activation_pct": 0.0, "trail_dist_atr": 0.0},
+                "metrics": {"PF": 2.673, "WR": 72.22, "Exp_bps": 30.139,
+                            "DD": -1.56, "N": 18, "AvgBars": 36.3,
+                            "Concentration": 0.397, "Sharpe": 9.96},
+                "robustness": {"wfo_consistency": "MEDIUM"},
+                "filters": {"best_hours_utc": [1, 18, 5], "best_dows": ["Wed", "Sun"]},
+                "red_flags": [],
+            },
+        },
+    }
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# SESSION STATE — profile & signals
+# ══════════════════════════════════════════════════════════════════════════
+if "profile" not in st.session_state:
+    st.session_state["profile"] = None
+if "profile_source" not in st.session_state:
+    st.session_state["profile_source"] = None
+if "signals" not in st.session_state:
+    st.session_state["signals"] = {"signals": [], "idles": [], "info": {}}
+
+
+# ── Try auto-load profile ──
+if st.session_state["profile"] is None:
+    profile_path = find_file(CANDIDATE_PROFILES)
+    if profile_path:
+        st.session_state["profile"] = load_json_from_path(profile_path)
+        st.session_state["profile_source"] = f"file: {profile_path.name}"
+
+    # Try auto-load signals (optional)
+    signals_path = find_file(CANDIDATE_SIGNALS)
+    if signals_path:
+        sig_data = load_json_from_path(signals_path)
+        if sig_data:
+            st.session_state["signals"] = sig_data
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# HEADER + UPLOAD FALLBACK
+# ══════════════════════════════════════════════════════════════════════════
+st.title("⚡ Wagner Scanner V2 — Live Dashboard")
+
+# If still no profile, show upload widget + demo button
+if st.session_state["profile"] is None:
+    st.error("### ❌ `scanner_profile.json` not found in repo")
+
+    st.markdown(
+        "**Why this happens:** the file `results/scanner_profile.json` is not "
+        "committed to the GitHub repo. Streamlit Cloud cloned the repo and "
+        "couldn't find it."
+    )
+
+    st.markdown("### Three ways to fix it")
+    st.markdown(
+        "**Option 1 (permanent):** Commit the file to your repo:\n"
+        "```bash\n"
+        "git add results/scanner_profile.json\n"
+        "git commit -m 'Add scanner profile'\n"
+        "git push\n"
+        "```\n"
+        "Then refresh this page."
+    )
+
+    st.markdown("**Option 2 (temporary):** Upload the file below. "
+                "It stays in your session only.")
+
+    uploaded = st.file_uploader(
+        "Upload scanner_profile.json",
+        type=["json"],
+        key="uploader_profile",
+    )
+    if uploaded is not None:
+        data = load_json_uploaded(uploaded)
+        if data and "assets" in data:
+            st.session_state["profile"] = data
+            st.session_state["profile_source"] = f"upload: {uploaded.name}"
+            st.success(
+                f"✅ Loaded `{uploaded.name}` with "
+                f"{len(data.get('assets', {}))} assets"
+            )
+            st.rerun()
+        else:
+            st.error("Invalid profile (must have 'assets' dict)")
+
+    st.markdown("**Option 3 (demo):** Use sample data to see the UI.")
+
+    if st.button("▶️ Load DEMO data (4 sample assets)", type="primary"):
+        st.session_state["profile"] = demo_profile()
+        st.session_state["profile_source"] = "demo"
+        st.rerun()
+
+    st.stop()
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# RECLASSIFICATION
+# ══════════════════════════════════════════════════════════════════════════
 def apply_reclassification(profile):
     recl = []
     for sym, asset in profile.get("assets", {}).items():
@@ -70,19 +248,18 @@ def apply_reclassification(profile):
     return recl
 
 
-# ══════════════════════════════════════════════════════════════════════════
-st.title("⚡ Wagner Scanner V2 — Live Dashboard")
-
-profile = load_profile()
-data = load_signals()
-
-if profile is None:
-    st.error(f"❌ `{PROFILE_PATH}` not found.")
-    st.info("Run `WagnerJunkToys2.py` first.")
-    st.stop()
-
+profile = st.session_state["profile"]
+data = st.session_state["signals"]
 reclassified = apply_reclassification(profile)
 
+# ── Source badge ──
+src = st.session_state.get("profile_source", "?")
+if src.startswith("demo"):
+    st.info(f"🎨 **DEMO MODE** — showing sample data. Source: `{src}`")
+else:
+    st.success(f"✅ Profile loaded from `{src}`")
+
+# ── Metrics ──
 n_signals = len(data.get("signals", []))
 n_idles = len(data.get("idles", []))
 
@@ -94,10 +271,29 @@ c4.metric("Idle", n_idles)
 
 if len(reclassified) > 0:
     st.warning(
-        f"⚠️ **{len(reclassified)} assets reclassified C → B_PROVISIONAL**. "
-        "See 'Reclassification' tab for details."
+        f"⚠️ **{len(reclassified)} assets reclassified C → B_PROVISIONAL**: "
+        f"{', '.join(sorted(reclassified))}"
     )
 
+# ── Sidebar: reload ──
+with st.sidebar:
+    st.markdown("### Controls")
+    if st.button("🔄 Clear cached profile"):
+        st.session_state["profile"] = None
+        st.session_state["profile_source"] = None
+        st.rerun()
+
+    st.markdown("---")
+    st.markdown("### Profile info")
+    st.write(f"**Source:** `{st.session_state.get('profile_source','?')}`")
+    st.write(f"**Generated:** {profile.get('generated_at','?')}")
+    st.write(f"**Version:** {profile.get('version','?')}")
+    st.write(f"**Assets:** {len(profile.get('assets',{}))}")
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# TABS
+# ══════════════════════════════════════════════════════════════════════════
 tabs = st.tabs([
     "⚡ Signals",
     "📊 Ranking",
@@ -111,6 +307,7 @@ tabs = st.tabs([
 # ══════════════════════════════════════════════════════════════════════════
 with tabs[0]:
     st.subheader("Active Signals")
+
     info = data.get("info", {})
     if info:
         ic = st.columns(4)
@@ -121,28 +318,44 @@ with tabs[0]:
 
     signals = data.get("signals", [])
     if not signals:
-        st.info("No active signals.")
+        st.info(
+            "No active signals yet. Run `wagner_scanner_v2.py --once` to "
+            "generate `live_signals.json`, then upload it."
+        )
+
+        # Optional upload of signals
+        sig_up = st.file_uploader(
+            "Upload live_signals.json",
+            type=["json"],
+            key="uploader_signals",
+        )
+        if sig_up is not None:
+            sd = load_json_uploaded(sig_up)
+            if sd:
+                st.session_state["signals"] = sd
+                st.rerun()
     else:
         for i, s in enumerate(signals, 1):
             tc = s.get("trade_class", "?")
             tc_emoji = {"A": "🟢", "B": "🔵", "C": "🟡"}.get(tc, "⚪")
             header = (
                 f"{tc_emoji} [{i}] {s['symbol']} — Trade {tc} "
-                f"(Priority {s.get('priority', 0):.3f}, ADX {s.get('adx', 0):.1f})"
+                f"(Priority {s.get('priority', 0):.3f}, "
+                f"ADX {s.get('adx', 0):.1f})"
             )
             with st.expander(header, expanded=(i == 1)):
                 a, b, c = st.columns(3)
                 with a:
                     st.write("**Signal**")
                     st.write(f"Score: `{s.get('score')}` (thr `{s.get('threshold')}`)")
-                    st.write(f"Distance: `{s.get('distance'):+.2f}`")
+                    st.write(f"Distance: `{s.get('distance', 0):+.2f}`")
                     st.write(f"ADX: `{s.get('adx')}`")
-                    st.write(f"Activation: `{s.get('activation_score'):.3f}`")
+                    st.write(f"Activation: `{s.get('activation_score', 0):.3f}`")
                 with b:
                     st.write("**Execution**")
                     st.write(f"Entry: `{s.get('price')}`")
-                    st.write(f"SL: `{s.get('sl')}` (risk `{s.get('risk_pct'):.2f}%`)")
-                    st.write(f"TP: `{s.get('tp')}` (reward `{s.get('reward_pct'):.2f}%`)")
+                    st.write(f"SL: `{s.get('sl')}` (risk `{s.get('risk_pct', 0):.2f}%`)")
+                    st.write(f"TP: `{s.get('tp')}` (reward `{s.get('reward_pct', 0):.2f}%`)")
                 with c:
                     st.write("**Expected**")
                     st.write(f"Bars: `{s.get('expected_bars')}`")
@@ -161,8 +374,9 @@ with tabs[0]:
 # ══════════════════════════════════════════════════════════════════════════
 with tabs[1]:
     st.subheader("Asset Ranking")
+
     rows = []
-    for sym, d in profile["assets"].items():
+    for sym, d in profile.get("assets", {}).items():
         rows.append({
             "Symbol": sym,
             "Class": d.get("classification", "?"),
@@ -173,18 +387,22 @@ with tabs[1]:
             "WR": d.get("metrics", {}).get("WR", 0),
             "Exp_bps": d.get("metrics", {}).get("Exp_bps", 0),
             "AvgBars": d.get("metrics", {}).get("AvgBars", 0),
-            "AvgGap": d.get("profile", {}).get("avg_gap_bars", 0),
             "Conc%": round(d.get("metrics", {}).get("Concentration", 0) * 100, 1),
             "WFO": d.get("robustness", {}).get("wfo_consistency", "?"),
         })
-    df = pd.DataFrame(rows)
-    order = {"A": 0, "B": 1, "B_PROVISIONAL": 2, "C": 3}
-    df["_o"] = df["Class_v2"].map(lambda x: order.get(x, 4))
-    df = df.sort_values(["_o", "Quality"], ascending=[True, False]).drop(columns=["_o"])
-    st.dataframe(df, use_container_width=True, height=600)
-    st.caption(
-        "**Class_v2**: A=Premium · B=Normal · B_PROVISIONAL=Reclassified · C=Not recommended"
-    )
+
+    if rows:
+        df = pd.DataFrame(rows)
+        order = {"A": 0, "B": 1, "B_PROVISIONAL": 2, "C": 3}
+        df["_o"] = df["Class_v2"].map(lambda x: order.get(x, 4))
+        df = df.sort_values(["_o", "Quality"], ascending=[True, False]).drop(columns=["_o"])
+        st.dataframe(df, use_container_width=True, height=600)
+        st.caption(
+            "**Class_v2**: A=Premium · B=Normal · "
+            "B_PROVISIONAL=Reclassified · C=Not recommended"
+        )
+    else:
+        st.info("No assets in profile.")
 
 # ══════════════════════════════════════════════════════════════════════════
 # TAB 2 — RECLASSIFICATION
@@ -194,9 +412,9 @@ with tabs[2]:
 
     st.markdown("### Criteria")
     st.markdown(
-        "Original classification marks these as **Class C** due to "
-        "`WFO consistency LOW`. Reclassification relaxes thresholds to allow "
-        "provisional operation with warnings."
+        "Original classification marks assets as **Class C** when "
+        "`WFO consistency LOW` red flag triggers. Reclassification relaxes "
+        "thresholds to allow provisional operation with warnings."
     )
     st.markdown(
         "| Criterion | Threshold |\n"
@@ -209,18 +427,18 @@ with tabs[2]:
     )
 
     passed = [
-        (s, d) for s, d in profile["assets"].items()
+        (s, d) for s, d in profile.get("assets", {}).items()
         if d.get("classification_v2") == "B_PROVISIONAL"
     ]
     passed.sort(key=lambda x: -x[1].get("quality_index", 0))
 
-    st.markdown(f"### ✅ The {len(passed)} that PASSED")
+    st.markdown(f"### ✅ {len(passed)} PASSED → B_PROVISIONAL")
     for sym, d in passed:
         q = d.get("quality_index", 0)
         p = d.get("predictability_index", 0)
         m = d.get("metrics", {})
         wfo = d.get("robustness", {}).get("wfo_consistency", "?")
-        with st.expander(f"**{sym}** — Quality {q:.1f}, Predictability {p:.1f}"):
+        with st.expander(f"**{sym}** — Quality {q:.1f}, Pred {p:.1f}"):
             col1, col2 = st.columns(2)
             with col1:
                 st.markdown("**Why it passes:**")
@@ -229,93 +447,89 @@ with tabs[2]:
                     f"- N **{m.get('N')} ≥ 10** ✓\n"
                     f"- PF **{m.get('PF')} ≥ 2.0** ✓\n"
                     f"- Conc **{m.get('Concentration', 0) * 100:.1f}% < 70%** ✓\n"
-                    f"- WFO **{wfo}** accepted ✓"
+                    f"- WFO **{wfo}** ✓"
                 )
             with col2:
-                st.markdown("**What's missing for Class A:**")
+                st.markdown("**Gap to Class A:**")
                 st.markdown(
-                    f"- Quality: **{q:.1f} → need 75** (gap {75 - q:.1f})\n"
-                    f"- Predictability: **{p:.1f} → need 70** (gap {70 - p:.1f})\n"
-                    f"- WFO: **{wfo} → need HIGH** (structural)\n"
-                    f"- Requires re-run with more data"
+                    f"- Quality **{q:.1f} → 75** (+{75 - q:.1f})\n"
+                    f"- Predictability **{p:.1f} → 70** (+{70 - p:.1f})\n"
+                    f"- WFO **{wfo} → HIGH**"
                 )
 
     passed_syms = set(s for s, _ in passed)
     failed = [
-        (s, d) for s, d in profile["assets"].items()
+        (s, d) for s, d in profile.get("assets", {}).items()
         if d.get("classification") == "C" and s not in passed_syms
     ]
     failed.sort(key=lambda x: -x[1].get("quality_index", 0))
 
-    st.markdown(f"### ❌ The {len(failed)} that FAILED")
-    for sym, d in failed:
-        q = d.get("quality_index", 0)
-        m = d.get("metrics", {})
-        with st.expander(f"**{sym}** — Quality {q:.1f} (stays C)"):
-            st.markdown("**Failed criteria:**")
-            reasons = []
-            if q < 48:
-                reasons.append(f"Quality {q:.1f} < 48")
-            if m.get("PF", 0) < 2.0:
-                reasons.append(f"PF {m.get('PF')} < 2.0")
-            if m.get("N", 0) < 10:
-                reasons.append(f"N {m.get('N')} < 10")
-            if m.get("Concentration", 1) > 0.70:
-                reasons.append(
-                    f"Conc {m.get('Concentration', 0) * 100:.1f}% > 70%"
-                )
-            for r in reasons:
-                st.markdown(f"- ❌ {r}")
-            st.markdown(
-                "**Verdict**: Cannot be reclassified. Needs deeper rework "
-                "(more data, different params, or new backtest)."
-            )
+    if failed:
+        st.markdown(f"### ❌ {len(failed)} FAILED → stay Class C")
+        for sym, d in failed:
+            q = d.get("quality_index", 0)
+            m = d.get("metrics", {})
+            with st.expander(f"**{sym}** — Quality {q:.1f}"):
+                reasons = []
+                if q < 48:
+                    reasons.append(f"Quality {q:.1f} < 48")
+                if m.get("PF", 0) < 2.0:
+                    reasons.append(f"PF {m.get('PF')} < 2.0")
+                if m.get("N", 0) < 10:
+                    reasons.append(f"N {m.get('N')} < 10")
+                if m.get("Concentration", 1) > 0.70:
+                    reasons.append(f"Conc {m.get('Concentration', 0) * 100:.1f}% > 70%")
+                for r in reasons:
+                    st.markdown(f"- ❌ {r}")
 
 # ══════════════════════════════════════════════════════════════════════════
 # TAB 3 — DETAILS
 # ══════════════════════════════════════════════════════════════════════════
 with tabs[3]:
     st.subheader("Asset Details")
-    all_syms = sorted(profile["assets"].keys())
-    sym = st.selectbox("Select asset", all_syms)
-    if sym:
-        d = profile["assets"][sym]
-        cls_v2 = d.get("classification_v2", "?")
-        emoji = {"A": "🟢", "B": "🔵", "B_PROVISIONAL": "🟡", "C": "⚪"}.get(cls_v2, "⚪")
-        st.markdown(f"### {emoji} {sym} — Original {d.get('classification')} | V2 {cls_v2}")
+    all_syms = sorted(profile.get("assets", {}).keys())
 
-        if d.get("red_flags"):
-            st.error(f"⚠️ Red flags: {', '.join(d['red_flags'])}")
+    if not all_syms:
+        st.info("No assets.")
+    else:
+        sym = st.selectbox("Select asset", all_syms)
+        if sym:
+            d = profile["assets"][sym]
+            cls_v2 = d.get("classification_v2", "?")
+            emoji = {"A": "🟢", "B": "🔵", "B_PROVISIONAL": "🟡", "C": "⚪"}.get(cls_v2, "⚪")
+            st.markdown(
+                f"### {emoji} {sym} — Original {d.get('classification')} | V2 {cls_v2}"
+            )
 
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("Quality", f"{d.get('quality_index', 0):.1f}")
-        c2.metric("Predictability", f"{d.get('predictability_index', 0):.1f}")
-        c3.metric("PF", d.get("metrics", {}).get("PF", 0))
-        c4.metric("WR", f"{d.get('metrics', {}).get('WR', 0):.1f}%")
+            if d.get("red_flags"):
+                st.error(f"⚠️ Red flags: {', '.join(d['red_flags'])}")
 
-        st.markdown("#### Config")
-        st.json(d.get("best_config", {}))
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("Quality", f"{d.get('quality_index', 0):.1f}")
+            c2.metric("Predictability", f"{d.get('predictability_index', 0):.1f}")
+            c3.metric("PF", d.get("metrics", {}).get("PF", 0))
+            c4.metric("WR", f"{d.get('metrics', {}).get('WR', 0):.1f}%")
 
-        st.markdown("#### Metrics")
-        st.json(d.get("metrics", {}))
-
-        st.markdown("#### Temporal")
-        st.json(d.get("temporal", {}))
-
-        st.markdown("#### Filters")
-        st.json(d.get("filters", {}))
-
-        st.markdown("#### Robustness")
-        st.json(d.get("robustness", {}))
+            for section, key in [
+                ("Config", "best_config"),
+                ("Metrics", "metrics"),
+                ("Temporal", "temporal"),
+                ("Filters", "filters"),
+                ("Robustness", "robustness"),
+                ("Asset Profile", "profile"),
+            ]:
+                val = d.get(key, {})
+                if val:
+                    st.markdown(f"#### {section}")
+                    st.json(val)
 
 # ══════════════════════════════════════════════════════════════════════════
-# TAB 4 — DOCUMENTATION (SAFE: many small chunks + st.code)
+# TAB 4 — DOCUMENTATION
 # ══════════════════════════════════════════════════════════════════════════
 with tabs[4]:
     st.subheader("Technical Documentation")
 
     st.markdown("## How the Scanner Works")
-
     st.markdown("### Pipeline (13 steps)")
     st.markdown(
         "1. **Load profile** — `scanner_profile.json`\n"
@@ -333,29 +547,25 @@ with tabs[4]:
         "13. **Output** — TXT + JSON"
     )
 
-    st.markdown("### ADX Formula (Wilder 14-period)")
+    st.markdown("### ADX Formula (Wilder 14)")
     st.code(
         "up   = high[t] - high[t-1]\n"
-        "down = low[t-1] - low[t]       # positive when price DROPS\n"
-        "\n"
+        "down = low[t-1] - low[t]\n"
         "+DM  = up   if (up>down and up>0) else 0\n"
         "-DM  = down if (down>up and down>0) else 0\n"
         "TR   = max(high-low, |high-prev_close|, |low-prev_close|)\n"
-        "\n"
         "+DI  = 100 * Wilder(+DM) / Wilder(TR)\n"
         "-DI  = 100 * Wilder(-DM) / Wilder(TR)\n"
         "DX   = 100 * |+DI - -DI| / (+DI + -DI)\n"
         "ADX  = Wilder(DX)",
-        language="python"
+        language="python",
     )
     st.markdown(
-        "**Interpretation:**\n"
-        "- `ADX > 30` — strong trend, trades fast\n"
-        "- `ADX 20-30` — moderate trend\n"
-        "- `ADX < 20` — range, slow trades"
+        "**Interpretation:** ADX > 30 = strong trend (fast trades); "
+        "ADX < 20 = range (slow trades)"
     )
 
-    st.markdown("### Activation Score (4 components)")
+    st.markdown("### Activation Score")
     st.markdown(
         "| Component | Weight | Formula |\n"
         "|---|---|---|\n"
@@ -374,7 +584,7 @@ with tabs[4]:
         "         + 0.10 * Precision       # 1 - wait_was_better_pct\n"
         "         + 0.05 * Quality/100\n"
         "         + 0.05 * Predictability/100",
-        language="python"
+        language="python",
     )
 
     st.markdown("### Trade Classification (per trade, not per asset)")
@@ -401,24 +611,7 @@ with tabs[4]:
         "| 30 | ~5.5 | Moderate |\n"
         "| 35 | ~7.0 | Permissive |"
     )
-    st.caption(
-        "Target 6/day requires threshold ~30-32 OR more assets in universe."
-    )
-
-    st.markdown("### What's missing for A-class ASSETS")
-    st.markdown(
-        "| Gap | Best current | Threshold |\n"
-        "|---|---|---|\n"
-        "| Quality | 61.4 (UNI) | 75 |\n"
-        "| Predictability | 48.9 (SOL) | 70 |\n"
-        "| WFO consistency | LOW | HIGH |"
-    )
-    st.markdown("**Fix path:**")
-    st.markdown(
-        "1. Re-run backtester with `days: 90` and `wfo_folds: 2`\n"
-        "2. Expand universe (add 50 more assets)\n"
-        "3. Improve WFO methodology for small samples"
-    )
+    st.caption("Target 6/day requires threshold ~30-32 OR more assets.")
 
     st.markdown("### How to ADD/REMOVE assets")
     st.markdown("**Add:**")
@@ -440,11 +633,12 @@ with tabs[4]:
         "--config wagner_scanner_v2.yml "
         "--assets ATOM,BTC,GRT,LINK,SOL,UNI "
         "--once",
-        language="bash"
+        language="bash",
     )
 
 st.divider()
 st.caption(
     f"Profile: {profile.get('generated_at', '?')} · "
-    f"Signals: {data.get('generated_at', '?')}"
+    f"Source: {st.session_state.get('profile_source', '?')} · "
+    f"Signals: {data.get('generated_at', 'no signals loaded')}"
 )
