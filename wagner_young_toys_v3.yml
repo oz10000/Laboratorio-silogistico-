@@ -1,7 +1,5 @@
-# wagner_young_toys_v3.yml — Configuración Wagner Young Toys V3
-# Laboratorio de investigación para scanners de señales (manual y automático)
+# wagner_young_toys_v3.yml — Configuración Wagner Young Toys V3.2
 
-# ── Universo ──
 symbols:
   - XRP/USDT
   - DOGE/USDT
@@ -12,16 +10,14 @@ days: 60
 warmup_bars: 300
 
 # ── Modo de operación ──
-# auto  : TP corto (0.05%–0.50%), muchas operaciones, scanner automático
-# manual: TP largo (0.50%–5.0%), pocas operaciones, máxima calidad
-# both  : corre ambos y compara
-mode: auto
-direction: both  # short | long | both
+mode: auto              # auto | manual | both
+direction: both         # short | long | both
+signal_mode: both       # contrarian | momentum | both  ← resuelve la incógnita SHORT
 
-# ── Thresholds (score alto = bajista) ──
+# ── Thresholds ──
 thresholds:
-  short: 20.0   # score < 20 => señal SHORT
-  long: 80.0    # score > 80 => señal LONG
+  low: 20.0
+  high: 80.0
 
 # ── Costos ──
 costs:
@@ -29,14 +25,11 @@ costs:
   slippage_bps: 2.0
   spread_bps: 1.0
 
-# ── Optimización ──
+# ── Optimización (grid principal) ──
 optimization:
   break_even:
     triggers_pct: [0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
     offsets_pct: [-0.3, -0.2, -0.1, 0.0, 0.1, 0.2]
-    # offset > 0: profit lock (SL a favor)
-    # offset = 0: breakeven
-    # offset < 0: buffer de pérdida
     trigger_types: [pct, atr, score, time]
   take_profit:
     rr_levels: [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
@@ -55,6 +48,23 @@ optimization:
     betas: [0.1, 0.2, 0.3]
   max_hold_bars: [60, 120, 240]
 
+# ── NUEVO: Take Profit Study ──
+take_profit_study:
+  enabled: true
+  short_zone_pct:  [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
+  medium_zone_pct: [0.50, 0.75, 1.0, 1.5, 2.0]
+  long_zone_pct:   [2.0, 3.0, 4.0, 5.0, 7.5, 10.0]
+
+# ── NUEVO: Exit Rules Study (BE/PL/Trailing) ──
+exit_study:
+  enabled: true
+  be_trigger_pct: [0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
+  be_offset_pct: [-0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3]
+  pl_alpha: [0.3, 0.5, 0.7]
+  pl_beta: [0.1, 0.2, 0.3]
+  trail_types: [none, atr, pct]
+  trail_activation_pct: [0.0, 0.3, 0.6]
+
 # ── Robustez ──
 robustness:
   wfo_folds: 4
@@ -62,6 +72,7 @@ robustness:
   mc_iterations: 500
   bootstrap_iterations: 500
   bootstrap_block_size: 10
+  pbo_partitions: 10
 
 # ── Inteligencia ──
 intelligence:
@@ -73,12 +84,10 @@ intelligence:
   hourly_min_n: 30
   hourly_alpha: 0.05
 
-# ── Multi-timeframe ──
 multi_timeframe:
   enabled: true
   timeframes: [3m, 5m, 15m, 30m, 1h, 2h, 4h]
 
-# ── Clasificación (clustering, no umbrales duros) ──
 classification:
   method: clustering
   k_candidates: [2, 3, 4]
@@ -87,10 +96,8 @@ classification:
   min_trades: 10
   concentration_max: 0.70
 
-# ── Output ──
 output:
   dir: results
 
-# ── Runtime ──
 runtime:
   n_workers: 0
