@@ -1,0 +1,75 @@
+name: Wagner Young Toys V3.4 — Certified Scanner
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      symbols:
+        description: 'Symbols (comma-separated)'
+        required: false
+        default: 'BTC,ETH,SOL,XRP,DOGE'
+      days:
+        description: 'History days (1m bars)'
+        required: false
+        default: '60'
+      mode:
+        description: 'train | scan | both | certify'
+        required: false
+        default: 'both'
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      WYT_SYMBOLS: ${{ github.event.inputs.symbols || 'BTC,ETH,SOL,XRP,DOGE' }}
+      WYT_DAYS:    ${{ github.event.inputs.days    || '60' }}
+      WYT_MODE:    ${{ github.event.inputs.mode    || 'both' }}
+      PYTHONUNBUFFERED: '1'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install deps
+        run: |
+          python -m pip install --upgrade pip
+          pip install numpy pandas pyyaml requests scipy scikit-learn
+          python -c "import numpy, pandas, yaml, requests, scipy, sklearn; print('OK')"
+
+      - name: Cache market data
+        uses: actions/cache@v4
+        continue-on-error: true
+        with:
+          path: cache/
+          key: wyt34-${{ env.WYT_SYMBOLS }}-${{ env.WYT_DAYS }}
+          restore-keys: |
+            wyt34-
+
+      - name: Run scanner
+        run: |
+          python wagner_scanner_v3.py \
+            --mode "$WYT_MODE" \
+            --config WagnerYoungToysV3_4.yml \
+            --symbols "$WYT_SYMBOLS"
+
+      - name: Show reports
+        if: always()
+        run: |
+          echo "═══ CERTIFICATION ═══"
+          cat results/CERTIFICATION.txt 2>/dev/null || echo "(none)"
+          echo ""
+          echo "═══ SIGNALS ═══"
+          cat results/SIGNALS.txt 2>/dev/null || echo "(none)"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wyt34-results-${{ github.run_number }}
+          path: results/
+          retention-days: 30
