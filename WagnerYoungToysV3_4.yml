@@ -1,0 +1,71 @@
+# WagnerYoungToys V3.4 — Config
+# V3.3 core (mtf_engine + validator) + certification layer
+
+symbols:
+  - BTC
+  - ETH
+  - SOL
+  - ATOM
+  - GRT
+  - LINK
+  - UNI
+  - DOGE
+  - XRP
+
+days: 60
+warmup_bars: 500
+scan_days: 20
+
+# Multi-timeframe
+timeframes: [1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h]
+primary_tf: 1m
+
+# Signal generation (V3.3 labels: DISCARD < LOW < NORMAL < HIGH < PREMIUM)
+signal:
+  direction: short              # short | long | both
+  threshold: 0.35               # |combined| >= 0.35
+  min_consensus: 0.5
+  min_classification: NORMAL
+
+costs_bps: 7.0
+
+exit:
+  sl_atr_mult: 3.0
+  tp_rr: 2.0
+  be_trigger_pct: 1.0
+  be_offset_pct: 0.0
+  trail_type: none
+  trail_activation_pct: 1.0
+  trail_distance_atr: 1.0
+  max_hold_bars: 1440
+
+filters:
+  sessions: [ALL]
+  days: [Mon, Tue, Wed, Thu, Fri, Sat, Sun]
+
+validation:
+  wfo_folds: 4
+  oos_split: 0.7
+  mc_iterations: 500
+  bootstrap_iterations: 500
+  sensitivity_range: 0.20
+  min_trades: 20
+
+# NEW in V3.4
+certification:
+  min_pf: 1.2
+  min_wr: 20.0
+  min_exp_bps: 5.0
+  max_dd_pct: -15.0
+  min_n_trades: 20
+  min_wfo_consistency: MEDIUM
+  min_mc_p05: 1.0
+  min_bs_p05: 0.0
+  min_oos_pf_ratio: 0.7
+  min_sensitivity_pf_ratio: 0.7
+
+output:
+  dir: results
+  save_reports: true
+  profile_path: results/scanner_profile.json
+  reports_dir: results
