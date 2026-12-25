@@ -42,12 +42,23 @@ jobs:
           pip install numpy pandas pyyaml requests scipy scikit-learn
           python -c "import numpy, pandas, yaml, requests, scipy, sklearn; print('OK')"
 
+      # ── Sanitize symbols for cache key (commas not allowed) ──────────
+      - name: Compute sanitized cache key
+        id: cache-key
+        run: |
+          SAN="${WYT_SYMBOLS//,/-}"          # BTC,ETH → BTC-ETH
+          SAN="${SAN//\//-}"                 # BTC/USDT → BTC-USDT
+          SAN="${SAN//[^A-Za-z0-9._-]/_}"    # any other char → _
+          KEY="wyt34-${SAN}-${WYT_DAYS}"
+          echo "key=${KEY}" >> "$GITHUB_OUTPUT"
+          echo "Cache key: ${KEY}"
+
       - name: Cache market data
         uses: actions/cache@v4
         continue-on-error: true
         with:
           path: cache/
-          key: wyt34-${{ env.WYT_SYMBOLS }}-${{ env.WYT_DAYS }}
+          key: ${{ steps.cache-key.outputs.key }}
           restore-keys: |
             wyt34-
 
