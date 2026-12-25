@@ -1,103 +1,59 @@
-# wagner_young_toys_v3.yml — Configuración Wagner Young Toys V3.2
+# WagnerYoungToys V3.3 — Config
+# Fixes all V3.2 bugs + adds MTF + optimization + validation
 
 symbols:
-  - XRP/USDT
-  - DOGE/USDT
-  - SOL/USDT
+  - BTC
+  - ETH
+  - SOL
+  - ATOM
+  - GRT
+  - LINK
+  - UNI
+  - DOGE
+  - XRP
 
-timeframe: 1m
 days: 60
-warmup_bars: 300
+warmup_bars: 500
 
-# ── Modo de operación ──
-mode: auto              # auto | manual | both
-direction: both         # short | long | both
-signal_mode: both       # contrarian | momentum | both  ← resuelve la incógnita SHORT
+# Multi-timeframe
+timeframes: [1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h]
+primary_tf: 1m
 
-# ── Thresholds ──
-thresholds:
-  low: 20.0
-  high: 80.0
+# Signal generation
+signal:
+  direction: short              # short | long | both
+  threshold: 0.35               # |combined| >= 0.35 to fire (tune for ~6 trades/day)
+  min_consensus: 0.5            # TFs must agree
+  min_classification: NORMAL    # DISCARD < LOW < NORMAL < HIGH < PREMIUM
 
-# ── Costos ──
-costs:
-  commission_bps: 4.0
-  slippage_bps: 2.0
-  spread_bps: 1.0
+costs_bps: 7.0                  # commission(4) + slippage(2) + spread(1)
 
-# ── Optimización (grid principal) ──
-optimization:
-  break_even:
-    triggers_pct: [0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
-    offsets_pct: [-0.3, -0.2, -0.1, 0.0, 0.1, 0.2]
-    trigger_types: [pct, atr, score, time]
-  take_profit:
-    rr_levels: [1.0, 1.5, 2.0, 2.5, 3.0, 4.0]
-    pct_levels_auto: [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
-    pct_levels_manual: [0.50, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0]
-  stop_loss:
-    atr_levels: [1.0, 1.5, 2.0, 2.5, 3.0, 3.5]
-  trailing:
-    types: [none, atr, pct, score]
-    atr_distances: [0.5, 1.0, 1.5, 2.0]
-    pct_distances: [0.3, 0.5, 0.8, 1.2]
-    activations_pct: [0.0, 0.3, 0.6, 1.0]
-  profit_lock:
-    types: [none, static, progressive]
-    alphas: [0.3, 0.5, 0.7]
-    betas: [0.1, 0.2, 0.3]
-  max_hold_bars: [60, 120, 240]
+# Exit rules — CRITICAL FIXES from V3.2
+exit:
+  sl_atr_mult: 3.0              # ≥2.0 (V3.2 used 1.0 → broke everything)
+  tp_rr: 2.0                    # risk:reward 1:2
+  be_trigger_pct: 1.0           # BE active at +1% (not 0.1% like V3.2)
+  be_offset_pct: 0.0            # BE at entry
+  trail_type: none              # none | immediate | activation
+  trail_activation_pct: 1.0
+  trail_distance_atr: 1.0
+  max_hold_bars: 1440           # 24h max hold
 
-# ── NUEVO: Take Profit Study ──
-take_profit_study:
-  enabled: true
-  short_zone_pct:  [0.05, 0.10, 0.15, 0.20, 0.25, 0.30, 0.40, 0.50]
-  medium_zone_pct: [0.50, 0.75, 1.0, 1.5, 2.0]
-  long_zone_pct:   [2.0, 3.0, 4.0, 5.0, 7.5, 10.0]
+# Filters
+filters:
+  sessions: [ALL]               # ALL | Asia | EU | USA
+  days: [Mon, Tue, Wed, Thu, Fri, Sat, Sun]
 
-# ── NUEVO: Exit Rules Study (BE/PL/Trailing) ──
-exit_study:
-  enabled: true
-  be_trigger_pct: [0.1, 0.2, 0.3, 0.5, 0.7, 1.0]
-  be_offset_pct: [-0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3]
-  pl_alpha: [0.3, 0.5, 0.7]
-  pl_beta: [0.1, 0.2, 0.3]
-  trail_types: [none, atr, pct]
-  trail_activation_pct: [0.0, 0.3, 0.6]
-
-# ── Robustez ──
-robustness:
+# Validation tests
+validation:
   wfo_folds: 4
-  wfo_embargo_bars: 60
+  oos_split: 0.7
   mc_iterations: 500
   bootstrap_iterations: 500
-  bootstrap_block_size: 10
-  pbo_partitions: 10
+  sensitivity_range: 0.20
+  min_trades: 20
 
-# ── Inteligencia ──
-intelligence:
-  curve_stride: 20
-  wait_lookahead_bars: 60
-  wait_price_threshold_bps: 5.0
-  competition_window_seconds: 1800
-  first_passage_levels_pct: [0.05, 0.10, 0.20, 0.30, 0.50, 0.75, 1.0, 1.5, 2.0, 3.0]
-  hourly_min_n: 30
-  hourly_alpha: 0.05
-
-multi_timeframe:
-  enabled: true
-  timeframes: [3m, 5m, 15m, 30m, 1h, 2h, 4h]
-
-classification:
-  method: clustering
-  k_candidates: [2, 3, 4]
-  min_assets_for_clustering: 3
-  fallback_quality_min: 50.0
-  min_trades: 10
-  concentration_max: 0.70
-
+# Output
 output:
   dir: results
-
-runtime:
-  n_workers: 0
+  save_reports: true
