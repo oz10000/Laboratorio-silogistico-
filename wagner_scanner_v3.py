@@ -3,7 +3,8 @@
 """
 wagner_scanner_v3.py — Wagner Young Toys V3.4
 ==============================================
-Certified multi-timeframe scanner.
+Certified multi-timeframe scanner with 5-exchange candle fetch
+(binance → bybit → kucoin → gateio → okx — identical to WagnerJunkToys2.py).
 
 Flow: Data → Backtest → Validation → Certification → Scanner → Signals
 
@@ -45,6 +46,14 @@ from validator import (
     DEFAULT_CONFIG as VALIDATOR_DEFAULT,
 )
 
+# ── Optional HTTP libs (identical pattern to WagnerJunkToys2.py) ──────
+try:
+    import requests as _rq
+    _HAVE_RQ = True
+except ImportError:
+    _HAVE_RQ = False
+    import urllib.request, urllib.parse
+
 # ══════════════════════════════════════════════════════════════════════
 BASE_DIR = os.path.dirname(os.path.abspath(__file__)) if "__file__" in dir() else os.getcwd()
 CACHE_DIR = os.path.join(BASE_DIR, "cache")
@@ -54,11 +63,10 @@ os.makedirs(RESULTS_DIR, exist_ok=True)
 
 np.random.seed(42)
 
-# V3.3 classification labels
 CLASS_ORDER = {"DISCARD": 0, "LOW": 1, "NORMAL": 2, "HIGH": 3, "PREMIUM": 4}
 
-RESET="\033[0m"; BOLD="\033[1m"; GREEN="\033[92m"; RED="\033[91m"
-YELLOW="\033[93m"; CYAN="\033[96m"; GRAY="\033[90m"
+RESET = "\033[0m"; BOLD = "\033[1m"; GREEN = "\033[92m"; RED = "\033[91m"
+YELLOW = "\033[93m"; CYAN = "\033[96m"; GRAY = "\033[90m"
 
 def log(msg, color=None):
     ts = datetime.now(timezone.utc).strftime("%H:%M:%S")
@@ -100,42 +108,40 @@ def load_config(path: str) -> Dict:
     return deep_merge(DEFAULT_CONFIG, user)
 
 # ══════════════════════════════════════════════════════════════════════
-# DATA LAYER (inline — no external fetcher required)
+# DATA LAYER — 5-EXCHANGE FETCH
+# IDENTICAL TO WagnerJunkToys2.py (same _http_json, _normalize,
+# _rows_to_df, _fetch_binance, _fetch_bybit, _fetch_kucoin,
+# _fetch_gateio, _fetch_okx, EXCHAIN, FETCHERS, fetch_recent).
 # ══════════════════════════════════════════════════════════════════════
-def _http_get(url, params=None, timeout=20, retries=3):
-    try:
-        import requests
-        for i in range(retries):
-            try:
-                r = requests.get(url, params=params or {}, timeout=timeout,
-                                 headers={"User-Agent": "Mozilla/5.0"})
+def _http_json(url, params=None, timeout=20, retries=3):
+    for attempt in range(retries):
+        try:
+            if _HAVE_RQ:
+                r = _rq.get(url, params=params or {}, timeout=timeout,
+                            headers={"User-Agent": "Mozilla/5.0"})
                 if r.status_code == 429:
-                    time.sleep(2 ** i); continue
+                    time.sleep(2 ** attempt); continue
                 r.raise_for_status()
                 return r.json()
-            except Exception:
-                if i == retries - 1: return None
-                time.sleep(2 ** i)
-    except ImportError:
-        import urllib.request, urllib.parse, json as js
-        for i in range(retries):
-            try:
+            else:
                 qs = urllib.parse.urlencode(params or {})
-                url2 = f"{url}?{qs}" if qs else url
-                req = urllib.request.Request(url2, headers={"User-Agent": "Mozilla/5.0"})
+                req = urllib.request.Request(
+                    f"{url}?{qs}" if qs else url,
+                    headers={"User-Agent": "Mozilla/5.0"})
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
-                    return js.loads(resp.read().decode("utf-8"))
-            except Exception:
-                if i == retries - 1: return None
-                time.sleep(2 ** i)
+                    return json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            if attempt < retries - 1:
+                time.sleep(2 ** attempt)
     return None
 
-
-def _normalize_df(df):
-    if df is None or df.empty: return None
+def _normalize(df):
+    if df is None or df.empty:
+        return None
     df = df.copy()
     df.columns = [str(c).strip().lower() for c in df.columns]
-    if "timestamp" not in df.columns: return None
+    if "timestamp" not in df.columns:
+        return None
     if pd.api.types.is_numeric_dtype(df["timestamp"]):
         v = df["timestamp"].astype(float)
         unit = "ms" if np.nanmax(v) > 1e12 else "s"
@@ -143,24 +149,27 @@ def _normalize_df(df):
     else:
         df["timestamp"] = pd.to_datetime(df["timestamp"], errors="coerce", utc=True)
     df["timestamp"] = df["timestamp"].dt.tz_convert(None)
-    for c in ("open", "high", "low", "close", "volume"):
-        if c in df.columns:
-            df[c] = pd.to_numeric(df[c], errors="coerce")
+    for c in ["open", "high", "low", "close", "volume"]:
+        df[c] = pd.to_numeric(df[c], errors="coerce")
     return (df.dropna(subset=["timestamp", "open", "high", "low", "close"])
-              .drop_duplicates("timestamp").sort_values("timestamp")
+              .drop_duplicates("timestamp")
+              .sort_values("timestamp")
               .reset_index(drop=True))
 
+def _rows_to_df(rows):
+    if not rows:
+        return None
+    return _normalize(pd.DataFrame(rows).drop_duplicates("timestamp"))
 
 def _fetch_binance(symbol, days):
-    end = int(time.time() * 1000)
-    start = end - days * 86400 * 1000
+    end = int(time.time() * 1000); start = end - days * 86400 * 1000
     rows, cur = [], start
     while cur < end:
-        j = _http_get("https://api.binance.com/api/v3/klines", {
-            "symbol": f"{symbol}USDT", "interval": "1m",
-            "startTime": cur, "endTime": end, "limit": 1000,
-        })
-        if not j or not isinstance(j, list): break
+        j = _http_json("https://api.binance.com/api/v3/klines",
+                       {"symbol": f"{symbol}USDT", "interval": "1m",
+                        "startTime": cur, "endTime": end, "limit": 1000})
+        if not j or not isinstance(j, list):
+            break
         for k in j:
             if len(k) < 6: continue
             rows.append({"timestamp": int(k[0]), "open": float(k[1]),
@@ -168,41 +177,122 @@ def _fetch_binance(symbol, days):
                          "close": float(k[4]), "volume": float(k[5])})
         cur = int(j[-1][0]) + 60000
         time.sleep(0.05)
-    return _normalize_df(pd.DataFrame(rows).drop_duplicates("timestamp")) if rows else None
+    return _rows_to_df(rows)
 
+def _fetch_bybit(symbol, days):
+    end = int(time.time() * 1000); start = end - days * 86400 * 1000
+    rows, cur = [], start
+    while cur < end:
+        j = _http_json("https://api.bybit.com/v5/market/kline",
+                       {"category": "spot", "symbol": f"{symbol}USDT",
+                        "interval": "1", "start": cur, "end": end, "limit": 1000})
+        batch = (j or {}).get("result", {}).get("list", [])
+        if not batch: break
+        for k in batch:
+            if len(k) < 6: continue
+            rows.append({"timestamp": int(k[0]), "open": float(k[1]),
+                         "high": float(k[2]), "low": float(k[3]),
+                         "close": float(k[4]), "volume": float(k[5])})
+        cur = int(batch[-1][0]) + 60000
+        time.sleep(0.15)
+    return _rows_to_df(rows)
 
-def fetch_recent(symbol: str, days: int, offline: bool = False):
-    sym = symbol.split("/")[0].upper() if "/" in symbol else symbol.upper()
-    cache_f = os.path.join(CACHE_DIR, f"{sym}_1m_{days}d.csv")
+def _fetch_kucoin(symbol, days):
+    end = int(time.time() * 1000); start = end - days * 86400 * 1000
+    rows, cur = [], end
+    while cur > start:
+        j = _http_json("https://api.kucoin.com/api/v1/market/candles",
+                       {"symbol": f"{symbol}-USDT", "type": "1min",
+                        "startAt": (cur - 1500 * 60000) // 1000,
+                        "endAt": cur // 1000})
+        batch = (j or {}).get("data", [])
+        if not batch: break
+        for k in batch:
+            if len(k) < 6: continue
+            rows.append({"timestamp": int(k[0]) * 1000, "open": float(k[1]),
+                         "high": float(k[3]), "low": float(k[4]),
+                         "close": float(k[2]), "volume": float(k[5])})
+        oldest = min(int(k[0]) * 1000 for k in batch)
+        if oldest >= cur: break
+        cur = oldest - 60000
+        time.sleep(0.05)
+    return _rows_to_df(rows)
+
+def _fetch_gateio(symbol, days):
+    end = int(time.time()); start = end - days * 86400
+    rows, cur = [], start
+    while cur < end:
+        j = _http_json("https://api.gateio.ws/api/v4/spot/candlesticks",
+                       {"currency_pair": f"{symbol}_USDT", "interval": "1m",
+                        "from": cur, "to": min(cur + 1000 * 60, end)})
+        if not j or not isinstance(j, list): break
+        for k in j:
+            if len(k) < 7: continue
+            rows.append({"timestamp": int(k[0]) * 1000, "open": float(k[5]),
+                         "high": float(k[3]), "low": float(k[4]),
+                         "close": float(k[2]), "volume": float(k[6])})
+        cur = int(j[-1][0]) + 60
+        time.sleep(0.05)
+    return _rows_to_df(rows)
+
+def _fetch_okx(symbol, days):
+    inst = f"{symbol}-USDT"; need = days * 1440 + 100
+    rows, after = [], None
+    for _ in range((need // 100) + 20):
+        params = {"instId": inst, "bar": "1m", "limit": "100"}
+        if after: params["after"] = str(after)
+        j = _http_json("https://www.okx.com/api/v5/market/history-candles", params)
+        if not j or j.get("code") != "0": break
+        batch = j.get("data", [])
+        if not batch: break
+        for c in batch:
+            if len(c) < 9 or c[8] != "1": continue
+            rows.append({"timestamp": int(c[0]), "open": float(c[1]),
+                         "high": float(c[2]), "low": float(c[3]),
+                         "close": float(c[4]), "volume": float(c[5])})
+        after = min(int(c[0]) for c in batch)
+        if len(rows) >= need: break
+        time.sleep(0.12)
+    return _rows_to_df(rows)
+
+EXCHAIN = ["binance", "bybit", "kucoin", "gateio", "okx"]
+FETCHERS = {"binance": _fetch_binance, "bybit": _fetch_bybit,
+            "kucoin": _fetch_kucoin, "gateio": _fetch_gateio, "okx": _fetch_okx}
+
+def fetch_recent(symbol, days, offline=False):
+    sym_clean = symbol.split("/")[0].upper() if "/" in symbol else symbol.upper()
+    cache_f = os.path.join(CACHE_DIR, f"{sym_clean}_1m_{days}d.csv")
 
     if offline and os.path.exists(cache_f):
         try:
-            df = _normalize_df(pd.read_csv(cache_f))
-            return df if df is not None and len(df) > 500 else None
+            df = _normalize(pd.read_csv(cache_f))
+            return df if df is not None and len(df) > 100 else None
         except Exception:
             return None
 
     if os.path.exists(cache_f):
         try:
-            if time.time() - os.path.getmtime(cache_f) < 3600:
-                df = _normalize_df(pd.read_csv(cache_f))
+            mtime = os.path.getmtime(cache_f)
+            if time.time() - mtime < 3600:
+                df = _normalize(pd.read_csv(cache_f))
                 if df is not None and len(df) >= days * 1440 * 0.5:
-                    log(f"[{sym}] cache hit ({len(df)} bars)", GRAY)
+                    log(f"[{sym_clean}] cache hit: {len(df)} barras", GRAY)
                     return df
         except Exception:
             pass
 
-    try:
-        df = _fetch_binance(sym, days)
-        if df is not None and len(df) >= 500:
-            try: df.to_csv(cache_f, index=False)
-            except Exception: pass
-            log(f"[{sym}] binance: {len(df)} bars", GREEN)
-            return df
-    except Exception as e:
-        log(f"[{sym}] binance failed: {type(e).__name__}", YELLOW)
+    for name in EXCHAIN:
+        try:
+            df = FETCHERS[name](sym_clean, days)
+            if df is not None and len(df) >= 500:
+                try: df.to_csv(cache_f, index=False)
+                except Exception: pass
+                log(f"[{sym_clean}] {name}: {len(df)} velas", GREEN)
+                return df
+        except Exception as e:
+            log(f"[{sym_clean}] {name}: {type(e).__name__}", YELLOW)
 
-    log(f"[{sym}] all fetchers failed", RED)
+    log(f"[{sym_clean}] todos los fallbacks fallaron", RED)
     return None
 
 # ══════════════════════════════════════════════════════════════════════
@@ -760,6 +850,7 @@ def main():
     ap.add_argument("--config", default="WagnerYoungToysV3_4.yml")
     ap.add_argument("--symbols", default=None)
     ap.add_argument("--test", action="store_true")
+    ap.add_argument("--offline", action="store_true")
     args = ap.parse_args()
 
     if args.test:
