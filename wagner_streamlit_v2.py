@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""
-wagner_streamlit_v2.py — Wagner Scanner V2 Dashboard (robust)
+""" wagner_streamlit_v2.py — Wagner Scanner V2 Dashboard (robust)
 Auto-loads profile from multiple paths, supports upload, demo mode.
+Ranking siempre muestra TODOS los activos ordenados por Quality Index.
 """
 import json
 from pathlib import Path
-
 import pandas as pd
 import streamlit as st
 
@@ -44,7 +43,6 @@ RECLASS_CRITERIA = {
     "wfo_allowed": ["LOW", "MEDIUM", "HIGH"],
 }
 
-
 # ══════════════════════════════════════════════════════════════════════════
 # LOADERS
 # ══════════════════════════════════════════════════════════════════════════
@@ -54,7 +52,6 @@ def find_file(candidates):
             return p
     return None
 
-
 def load_json_from_path(path):
     try:
         with open(path, encoding="utf-8") as f:
@@ -63,14 +60,12 @@ def load_json_from_path(path):
         st.error(f"Error reading `{path}`: {e}")
         return None
 
-
 def load_json_uploaded(uploaded_file):
     try:
         return json.loads(uploaded_file.getvalue().decode("utf-8"))
     except Exception as e:
         st.error(f"Error parsing uploaded JSON: {e}")
         return None
-
 
 def demo_profile():
     """Sample data so the UI works even without a real profile."""
@@ -80,65 +75,119 @@ def demo_profile():
         "source": "DEMO",
         "assets": {
             "ATOM": {
-                "symbol": "ATOM", "classification": "C",
-                "quality_index": 56.5, "predictability_index": 47.4,
+                "symbol": "ATOM",
+                "classification": "C",
+                "quality_index": 56.5,
+                "predictability_index": 47.4,
                 "best_config": {
-                    "sl_atr_mult": 2.5, "tp_rr": 2.5,
-                    "be_trigger_pct": 0.2, "be_offset_pct": 0.2,
-                    "trail_mode": "activation", "trail_activation_pct": 0.6,
+                    "sl_atr_mult": 2.5,
+                    "tp_rr": 2.5,
+                    "be_trigger_pct": 0.2,
+                    "be_offset_pct": 0.2,
+                    "trail_mode": "activation",
+                    "trail_activation_pct": 0.6,
                     "trail_dist_atr": 1.0,
                 },
                 "metrics": {
-                    "PF": 3.787, "WR": 64.0, "Exp_bps": 21.956,
-                    "DD": -0.97, "N": 25, "AvgBars": 15.1,
-                    "Concentration": 0.088, "Sharpe": 24.2,
+                    "PF": 3.787,
+                    "WR": 64.0,
+                    "Exp_bps": 21.956,
+                    "DD": -0.97,
+                    "N": 25,
+                    "AvgBars": 15.1,
+                    "Concentration": 0.088,
+                    "Sharpe": 24.2,
                 },
                 "robustness": {"wfo_consistency": "LOW"},
                 "filters": {"best_hours_utc": [1, 14, 18], "best_dows": ["Mon", "Tue"]},
                 "red_flags": ["WFO consistency LOW"],
             },
             "BTC": {
-                "symbol": "BTC", "classification": "C",
-                "quality_index": 57.09, "predictability_index": 43.74,
-                "best_config": {"sl_atr_mult": 2.5, "tp_rr": 3.0, "be_trigger_pct": 0.2,
-                                "be_offset_pct": 0.1, "trail_mode": "none",
-                                "trail_activation_pct": 0.0, "trail_dist_atr": 0.0},
-                "metrics": {"PF": 3.732, "WR": 45.45, "Exp_bps": 27.6,
-                            "DD": -0.34, "N": 11, "AvgBars": 96.1,
-                            "Concentration": 0.33, "Sharpe": 17.4},
+                "symbol": "BTC",
+                "classification": "C",
+                "quality_index": 57.09,
+                "predictability_index": 43.74,
+                "best_config": {
+                    "sl_atr_mult": 2.5,
+                    "tp_rr": 3.0,
+                    "be_trigger_pct": 0.2,
+                    "be_offset_pct": 0.1,
+                    "trail_mode": "none",
+                    "trail_activation_pct": 0.0,
+                    "trail_dist_atr": 0.0,
+                },
+                "metrics": {
+                    "PF": 3.732,
+                    "WR": 45.45,
+                    "Exp_bps": 27.6,
+                    "DD": -0.34,
+                    "N": 11,
+                    "AvgBars": 96.1,
+                    "Concentration": 0.33,
+                    "Sharpe": 17.4,
+                },
                 "robustness": {"wfo_consistency": "LOW"},
                 "filters": {"best_hours_utc": [13, 22, 7], "best_dows": ["Fri", "Mon"]},
                 "red_flags": ["WFO consistency LOW"],
             },
             "UNI": {
-                "symbol": "UNI", "classification": "C",
-                "quality_index": 61.42, "predictability_index": 44.24,
-                "best_config": {"sl_atr_mult": 2.5, "tp_rr": 1.0, "be_trigger_pct": 0.8,
-                                "be_offset_pct": 0.0, "trail_mode": "none",
-                                "trail_activation_pct": 0.0, "trail_dist_atr": 0.0},
-                "metrics": {"PF": 4.716, "WR": 69.23, "Exp_bps": 38.455,
-                            "DD": -1.01, "N": 13, "AvgBars": 24.6,
-                            "Concentration": 0.133, "Sharpe": 27.4},
+                "symbol": "UNI",
+                "classification": "C",
+                "quality_index": 61.42,
+                "predictability_index": 44.24,
+                "best_config": {
+                    "sl_atr_mult": 2.5,
+                    "tp_rr": 1.0,
+                    "be_trigger_pct": 0.8,
+                    "be_offset_pct": 0.0,
+                    "trail_mode": "none",
+                    "trail_activation_pct": 0.0,
+                    "trail_dist_atr": 0.0,
+                },
+                "metrics": {
+                    "PF": 4.716,
+                    "WR": 69.23,
+                    "Exp_bps": 38.455,
+                    "DD": -1.01,
+                    "N": 13,
+                    "AvgBars": 24.6,
+                    "Concentration": 0.133,
+                    "Sharpe": 27.4,
+                },
                 "robustness": {"wfo_consistency": "LOW"},
                 "filters": {"best_hours_utc": [3, 1, 16], "best_dows": ["Mon", "Wed"]},
                 "red_flags": ["WFO consistency LOW"],
             },
             "DOGE": {
-                "symbol": "DOGE", "classification": "C",
-                "quality_index": 44.65, "predictability_index": 39.96,
-                "best_config": {"sl_atr_mult": 3.0, "tp_rr": 1.0, "be_trigger_pct": 0.0,
-                                "be_offset_pct": 0.0, "trail_mode": "none",
-                                "trail_activation_pct": 0.0, "trail_dist_atr": 0.0},
-                "metrics": {"PF": 2.673, "WR": 72.22, "Exp_bps": 30.139,
-                            "DD": -1.56, "N": 18, "AvgBars": 36.3,
-                            "Concentration": 0.397, "Sharpe": 9.96},
+                "symbol": "DOGE",
+                "classification": "C",
+                "quality_index": 44.65,
+                "predictability_index": 39.96,
+                "best_config": {
+                    "sl_atr_mult": 3.0,
+                    "tp_rr": 1.0,
+                    "be_trigger_pct": 0.0,
+                    "be_offset_pct": 0.0,
+                    "trail_mode": "none",
+                    "trail_activation_pct": 0.0,
+                    "trail_dist_atr": 0.0,
+                },
+                "metrics": {
+                    "PF": 2.673,
+                    "WR": 72.22,
+                    "Exp_bps": 30.139,
+                    "DD": -1.56,
+                    "N": 18,
+                    "AvgBars": 36.3,
+                    "Concentration": 0.397,
+                    "Sharpe": 9.96,
+                },
                 "robustness": {"wfo_consistency": "MEDIUM"},
                 "filters": {"best_hours_utc": [1, 18, 5], "best_dows": ["Wed", "Sun"]},
                 "red_flags": [],
             },
         },
     }
-
 
 # ══════════════════════════════════════════════════════════════════════════
 # SESSION STATE — profile & signals
@@ -150,7 +199,6 @@ if "profile_source" not in st.session_state:
 if "signals" not in st.session_state:
     st.session_state["signals"] = {"signals": [], "idles": [], "info": {}}
 
-
 # ── Try auto-load profile ──
 if st.session_state["profile"] is None:
     profile_path = find_file(CANDIDATE_PROFILES)
@@ -158,13 +206,12 @@ if st.session_state["profile"] is None:
         st.session_state["profile"] = load_json_from_path(profile_path)
         st.session_state["profile_source"] = f"file: {profile_path.name}"
 
-    # Try auto-load signals (optional)
-    signals_path = find_file(CANDIDATE_SIGNALS)
-    if signals_path:
-        sig_data = load_json_from_path(signals_path)
-        if sig_data:
-            st.session_state["signals"] = sig_data
-
+# Try auto-load signals (optional)
+signals_path = find_file(CANDIDATE_SIGNALS)
+if signals_path:
+    sig_data = load_json_from_path(signals_path)
+    if sig_data:
+        st.session_state["signals"] = sig_data
 
 # ══════════════════════════════════════════════════════════════════════════
 # HEADER + UPLOAD FALLBACK
@@ -174,13 +221,11 @@ st.title("⚡ Wagner Scanner V2 — Live Dashboard")
 # If still no profile, show upload widget + demo button
 if st.session_state["profile"] is None:
     st.error("### ❌ `scanner_profile.json` not found in repo")
-
     st.markdown(
         "**Why this happens:** the file `results/scanner_profile.json` is not "
         "committed to the GitHub repo. Streamlit Cloud cloned the repo and "
         "couldn't find it."
     )
-
     st.markdown("### Three ways to fix it")
     st.markdown(
         "**Option 1 (permanent):** Commit the file to your repo:\n"
@@ -191,14 +236,10 @@ if st.session_state["profile"] is None:
         "```\n"
         "Then refresh this page."
     )
-
     st.markdown("**Option 2 (temporary):** Upload the file below. "
                 "It stays in your session only.")
-
     uploaded = st.file_uploader(
-        "Upload scanner_profile.json",
-        type=["json"],
-        key="uploader_profile",
+        "Upload scanner_profile.json", type=["json"], key="uploader_profile",
     )
     if uploaded is not None:
         data = load_json_uploaded(uploaded)
@@ -214,14 +255,11 @@ if st.session_state["profile"] is None:
             st.error("Invalid profile (must have 'assets' dict)")
 
     st.markdown("**Option 3 (demo):** Use sample data to see the UI.")
-
     if st.button("▶️ Load DEMO data (4 sample assets)", type="primary"):
         st.session_state["profile"] = demo_profile()
         st.session_state["profile_source"] = "demo"
         st.rerun()
-
     st.stop()
-
 
 # ══════════════════════════════════════════════════════════════════════════
 # RECLASSIFICATION
@@ -247,7 +285,6 @@ def apply_reclassification(profile):
             asset["classification_v2"] = asset.get("classification")
     return recl
 
-
 profile = st.session_state["profile"]
 data = st.session_state["signals"]
 reclassified = apply_reclassification(profile)
@@ -255,14 +292,13 @@ reclassified = apply_reclassification(profile)
 # ── Source badge ──
 src = st.session_state.get("profile_source", "?")
 if src.startswith("demo"):
-    st.info(f"🎨 **DEMO MODE** — showing sample data. Source: `{src}`")
+    st.info(f" **DEMO MODE** — showing sample data. Source: `{src}`")
 else:
     st.success(f"✅ Profile loaded from `{src}`")
 
 # ── Metrics ──
 n_signals = len(data.get("signals", []))
 n_idles = len(data.get("idles", []))
-
 c1, c2, c3, c4 = st.columns(4)
 c1.metric("Total Assets", len(profile.get("assets", {})))
 c2.metric("B_PROVISIONAL", len(reclassified))
@@ -278,11 +314,10 @@ if len(reclassified) > 0:
 # ── Sidebar: reload ──
 with st.sidebar:
     st.markdown("### Controls")
-    if st.button("🔄 Clear cached profile"):
+    if st.button(" Clear cached profile"):
         st.session_state["profile"] = None
         st.session_state["profile_source"] = None
         st.rerun()
-
     st.markdown("---")
     st.markdown("### Profile info")
     st.write(f"**Source:** `{st.session_state.get('profile_source','?')}`")
@@ -290,16 +325,15 @@ with st.sidebar:
     st.write(f"**Version:** {profile.get('version','?')}")
     st.write(f"**Assets:** {len(profile.get('assets',{}))}")
 
-
 # ══════════════════════════════════════════════════════════════════════════
 # TABS
 # ══════════════════════════════════════════════════════════════════════════
 tabs = st.tabs([
     "⚡ Signals",
-    "📊 Ranking",
-    "🔍 Reclassification",
-    "📈 Details",
-    "📖 Documentation",
+    " Ranking",
+    " Reclassification",
+    " Details",
+    " Documentation",
 ])
 
 # ══════════════════════════════════════════════════════════════════════════
@@ -307,7 +341,6 @@ tabs = st.tabs([
 # ══════════════════════════════════════════════════════════════════════════
 with tabs[0]:
     st.subheader("Active Signals")
-
     info = data.get("info", {})
     if info:
         ic = st.columns(4)
@@ -322,12 +355,9 @@ with tabs[0]:
             "No active signals yet. Run `wagner_scanner_v2.py --once` to "
             "generate `live_signals.json`, then upload it."
         )
-
         # Optional upload of signals
         sig_up = st.file_uploader(
-            "Upload live_signals.json",
-            type=["json"],
-            key="uploader_signals",
+            "Upload live_signals.json", type=["json"], key="uploader_signals",
         )
         if sig_up is not None:
             sd = load_json_uploaded(sig_up)
@@ -337,7 +367,7 @@ with tabs[0]:
     else:
         for i, s in enumerate(signals, 1):
             tc = s.get("trade_class", "?")
-            tc_emoji = {"A": "🟢", "B": "🔵", "C": "🟡"}.get(tc, "⚪")
+            tc_emoji = {"A": "", "B": "", "C": ""}.get(tc, "⚪")
             header = (
                 f"{tc_emoji} [{i}] {s['symbol']} — Trade {tc} "
                 f"(Priority {s.get('priority', 0):.3f}, "
@@ -363,17 +393,20 @@ with tabs[0]:
                     st.write(f"WR: `{s.get('expected_WR')}%`")
                     eta = s.get("eta", {})
                     st.write(f"ETA: `{eta.get('eta_bars', 0)}` bars")
-
                 if s.get("trade_criteria"):
                     st.write("**Trade classification criteria**")
                     for name, ok in s["trade_criteria"]:
                         st.write(f"{'✅' if ok else '❌'} {name}")
 
 # ══════════════════════════════════════════════════════════════════════════
-# TAB 1 — RANKING
+# TAB 1 — RANKING (MODIFICADO: ordena por Quality para TODOS los activos)
 # ══════════════════════════════════════════════════════════════════════════
 with tabs[1]:
-    st.subheader("Asset Ranking")
+    st.subheader("Asset Ranking — ALL assets sorted by Quality Index")
+    st.caption(
+        "Todos los activos del perfil se muestran aquí, ordenados de mayor a menor "
+        "Quality Index, sin importar su clasificación (A/B/C)."
+    )
 
     rows = []
     for sym, d in profile.get("assets", {}).items():
@@ -393,9 +426,8 @@ with tabs[1]:
 
     if rows:
         df = pd.DataFrame(rows)
-        order = {"A": 0, "B": 1, "B_PROVISIONAL": 2, "C": 3}
-        df["_o"] = df["Class_v2"].map(lambda x: order.get(x, 4))
-        df = df.sort_values(["_o", "Quality"], ascending=[True, False]).drop(columns=["_o"])
+        # ★ CAMBIO CLAVE: ordenar solo por Quality (descendente) ★
+        df = df.sort_values("Quality", ascending=False).reset_index(drop=True)
         st.dataframe(df, use_container_width=True, height=600)
         st.caption(
             "**Class_v2**: A=Premium · B=Normal · "
@@ -409,7 +441,6 @@ with tabs[1]:
 # ══════════════════════════════════════════════════════════════════════════
 with tabs[2]:
     st.subheader("Reclassification: C → B_PROVISIONAL")
-
     st.markdown("### Criteria")
     st.markdown(
         "Original classification marks assets as **Class C** when "
@@ -488,7 +519,6 @@ with tabs[2]:
 with tabs[3]:
     st.subheader("Asset Details")
     all_syms = sorted(profile.get("assets", {}).keys())
-
     if not all_syms:
         st.info("No assets.")
     else:
@@ -496,11 +526,10 @@ with tabs[3]:
         if sym:
             d = profile["assets"][sym]
             cls_v2 = d.get("classification_v2", "?")
-            emoji = {"A": "🟢", "B": "🔵", "B_PROVISIONAL": "🟡", "C": "⚪"}.get(cls_v2, "⚪")
+            emoji = {"A": "", "B": "", "B_PROVISIONAL": "", "C": "⚪"}.get(cls_v2, "⚪")
             st.markdown(
                 f"### {emoji} {sym} — Original {d.get('classification')} | V2 {cls_v2}"
             )
-
             if d.get("red_flags"):
                 st.error(f"⚠️ Red flags: {', '.join(d['red_flags'])}")
 
@@ -528,7 +557,6 @@ with tabs[3]:
 # ══════════════════════════════════════════════════════════════════════════
 with tabs[4]:
     st.subheader("Technical Documentation")
-
     st.markdown("## How the Scanner Works")
     st.markdown("### Pipeline (13 steps)")
     st.markdown(
@@ -549,15 +577,15 @@ with tabs[4]:
 
     st.markdown("### ADX Formula (Wilder 14)")
     st.code(
-        "up   = high[t] - high[t-1]\n"
+        "up = high[t] - high[t-1]\n"
         "down = low[t-1] - low[t]\n"
-        "+DM  = up   if (up>down and up>0) else 0\n"
-        "-DM  = down if (down>up and down>0) else 0\n"
-        "TR   = max(high-low, |high-prev_close|, |low-prev_close|)\n"
-        "+DI  = 100 * Wilder(+DM) / Wilder(TR)\n"
-        "-DI  = 100 * Wilder(-DM) / Wilder(TR)\n"
-        "DX   = 100 * |+DI - -DI| / (+DI + -DI)\n"
-        "ADX  = Wilder(DX)",
+        "+DM = up if (up>down and up>0) else 0\n"
+        "-DM = down if (down>up and down>0) else 0\n"
+        "TR = max(high-low, |high-prev_close|, |low-prev_close|)\n"
+        "+DI = 100 * Wilder(+DM) / Wilder(TR)\n"
+        "-DI = 100 * Wilder(-DM) / Wilder(TR)\n"
+        "DX = 100 * |+DI - -DI| / (+DI + -DI)\n"
+        "ADX = Wilder(DX)",
         language="python",
     )
     st.markdown(
@@ -578,12 +606,12 @@ with tabs[4]:
     st.markdown("### Priority Formula")
     st.code(
         "priority = 0.25 * ADX_norm\n"
-        "         + 0.20 * Speed_norm      # 60 / AvgBars\n"
-        "         + 0.15 * Freq_norm       # 2000 / AvgGap\n"
-        "         + 0.20 * Activation\n"
-        "         + 0.10 * Precision       # 1 - wait_was_better_pct\n"
-        "         + 0.05 * Quality/100\n"
-        "         + 0.05 * Predictability/100",
+        " + 0.20 * Speed_norm # 60 / AvgBars\n"
+        " + 0.15 * Freq_norm # 2000 / AvgGap\n"
+        " + 0.20 * Activation\n"
+        " + 0.10 * Precision # 1 - wait_was_better_pct\n"
+        " + 0.05 * Quality/100\n"
+        " + 0.05 * Predictability/100",
         language="python",
     )
 
@@ -626,7 +654,6 @@ with tabs[4]:
         "2. Add to `exclude_assets` in config, OR\n"
         "3. Use `--exclude NEWSYM` CLI flag"
     )
-
     st.markdown("**Quick test of just 6:**")
     st.code(
         "python wagner_scanner_v2.py "
@@ -635,10 +662,9 @@ with tabs[4]:
         "--once",
         language="bash",
     )
-
-st.divider()
-st.caption(
-    f"Profile: {profile.get('generated_at', '?')} · "
-    f"Source: {st.session_state.get('profile_source', '?')} · "
-    f"Signals: {data.get('generated_at', 'no signals loaded')}"
-)
+    st.divider()
+    st.caption(
+        f"Profile: {profile.get('generated_at', '?')} · "
+        f"Source: {st.session_state.get('profile_source', '?')} · "
+        f"Signals: {data.get('generated_at', 'no signals loaded')}"
+    )
