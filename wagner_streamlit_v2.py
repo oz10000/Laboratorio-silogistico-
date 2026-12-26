@@ -10,6 +10,7 @@ Fuentes de velas: OKX (principal) y Kraken (fallback). Sin Binance.
 - Rankea TODOS los activos por Activation Score (descendente).
 - Timeframes disponibles: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h.
   (3m y 2h solo con OKX — Kraken no los soporta)
+- Por defecto inicia en 1m.
 """
 
 import json
@@ -38,7 +39,7 @@ PROFILE_PATH = BASE_DIR / "results" / "scanner_profile.json"
 OKX_CANDLES_URL = "https://www.okx.com/api/v5/market/candles"
 KRAKEN_OHLC_URL = "https://api.kraken.com/0/public/OHLC"
 
-DEFAULT_INTERVAL = "5m"
+DEFAULT_INTERVAL = "1m"   # ← cambiado a 1m por defecto
 DEFAULT_LIMIT = 300
 DEFAULT_THRESHOLD = 25.0
 
@@ -79,7 +80,7 @@ def _okx_inst_id(symbol: str) -> str:
 @st.cache_data(ttl=30)
 def fetch_klines_okx(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int = DEFAULT_LIMIT) -> pd.DataFrame:
     inst_id = _okx_inst_id(symbol)
-    bar = OKX_BAR_MAP.get(interval, "5m")
+    bar = OKX_BAR_MAP.get(interval, "1m")
     params = {"instId": inst_id, "bar": bar, "limit": str(min(limit, 300))}
     try:
         resp = requests.get(OKX_CANDLES_URL, params=params, timeout=10)
@@ -469,7 +470,8 @@ st.caption(
     "Ranking de TODOS los activos por **Activation Score** (qué tan caliente está "
     "para short), calculado en vivo con el DOG Indicator. "
     "Velas desde **OKX** (principal) y **Kraken** (fallback). Sin Binance. "
-    "Timeframes 3m y 2h solo con OKX (Kraken no los soporta)."
+    "Timeframes 3m y 2h solo con OKX (Kraken no los soporta). "
+    "**Por defecto inicia en 1m.**"
 )
 
 if not PROFILE_PATH.exists():
@@ -485,7 +487,7 @@ if not symbols:
 interval = st.selectbox(
     "Timeframe para el análisis técnico en vivo",
     options=["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h"],
-    index=2,  # default 5m
+    index=0,  # ← default 1m
 )
 
 if interval in ("3m", "2h"):
