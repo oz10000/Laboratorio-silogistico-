@@ -8,6 +8,8 @@ Fuentes de velas: OKX (principal) y Kraken (fallback). Sin Binance.
 - Calcula el DOG Indicator (coeficientes congelados del backtester).
 - Calcula el Activation Score (qué tan caliente está para short).
 - Rankea TODOS los activos por Activation Score (descendente).
+- Timeframes disponibles: 1m, 3m, 5m, 15m, 30m, 1h, 2h, 4h.
+  (3m y 2h solo con OKX — Kraken no los soporta)
 """
 
 import json
@@ -33,29 +35,24 @@ st.set_page_config(
 BASE_DIR = Path(__file__).resolve().parent
 PROFILE_PATH = BASE_DIR / "results" / "scanner_profile.json"
 
-# OKX
 OKX_CANDLES_URL = "https://www.okx.com/api/v5/market/candles"
-OKX_HISTORY_URL = "https://www.okx.com/api/v5/market/history-candles"
-
-# Kraken
 KRAKEN_OHLC_URL = "https://api.kraken.com/0/public/OHLC"
 
-DEFAULT_INTERVAL = "15m"
-DEFAULT_LIMIT = 200
+DEFAULT_INTERVAL = "5m"
+DEFAULT_LIMIT = 300
 DEFAULT_THRESHOLD = 25.0
 
 DOW_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
-# Mapeo de intervalos a OKX bar
 OKX_BAR_MAP = {
     "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m",
     "1h": "1H", "2h": "2H", "4h": "4H", "1d": "1D",
 }
 
-# Mapeo de intervalos a Kraken interval (minutos)
+# Kraken OHLC intervals (minutos). NO soporta 3m ni 2h.
 KRAKEN_INTERVAL_MAP = {
     "1m": 1, "5m": 5, "15m": 15, "30m": 30,
-    "1h": 60, "2h": 120, "4h": 240, "1d": 1440,
+    "1h": 60, "4h": 240, "1d": 1440,
 }
 
 
@@ -76,15 +73,13 @@ def get_symbols(profile: dict) -> list:
 # Descarga de velas — OKX (principal)
 # ---------------------------------------------------------------------------
 def _okx_inst_id(symbol: str) -> str:
-    """Convierte 'DASH' → 'DASH-USDT'."""
     return f"{symbol}-USDT"
 
 
 @st.cache_data(ttl=30)
 def fetch_klines_okx(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int = DEFAULT_LIMIT) -> pd.DataFrame:
-    """Descarga velas de OKX spot. Devuelve DataFrame con columnas estándar."""
     inst_id = _okx_inst_id(symbol)
-    bar = OKX_BAR_MAP.get(interval, "15m")
+    bar = OKX_BAR_MAP.get(interval, "5m")
     params = {"instId": inst_id, "bar": bar, "limit": str(min(limit, 300))}
     try:
         resp = requests.get(OKX_CANDLES_URL, params=params, timeout=10)
@@ -95,7 +90,6 @@ def fetch_klines_okx(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int =
         rows = data.get("data", [])
         if not rows:
             return pd.DataFrame()
-        # OKX devuelve: [ts, o, h, l, c, vol, volCcy, volCcyQuote, confirm]
         df = pd.DataFrame(rows, columns=[
             "timestamp", "open", "high", "low", "close",
             "volume", "volCcy", "volCcyQuote", "confirm"
@@ -113,8 +107,6 @@ def fetch_klines_okx(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int =
 # Descarga de velas — Kraken (fallback)
 # ---------------------------------------------------------------------------
 def _kraken_pair(symbol: str) -> str:
-    """Convierte 'DASH' → 'DASHUSD' (Kraken usa XBT para BTC, pero USDT pairs suelen funcionar)."""
-    # Kraken usa XBT para Bitcoin; el resto suele ser SYMBOLUSD
     if symbol.upper() == "BTC":
         return "XBTUSD"
     return f"{symbol}USD"
@@ -122,9 +114,11 @@ def _kraken_pair(symbol: str) -> str:
 
 @st.cache_data(ttl=30)
 def fetch_klines_kraken(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int = DEFAULT_LIMIT) -> pd.DataFrame:
-    """Descarga velas de Kraken. Devuelve DataFrame con columnas estándar."""
+    # Kraken no soporta 3m ni 2h → devolver vacío para que no falle
+    if interval not in KRAKEN_INTERVAL_MAP:
+        return pd.DataFrame()
     pair = _kraken_pair(symbol)
-    kraken_interval = KRAKEN_INTERVAL_MAP.get(interval, 15)
+    kraken_interval = KRAKEN_INTERVAL_MAP[interval]
     params = {"pair": pair, "interval": kraken_interval}
     try:
         resp = requests.get(KRAKEN_OHLC_URL, params=params, timeout=10)
@@ -133,14 +127,12 @@ def fetch_klines_kraken(symbol: str, interval: str = DEFAULT_INTERVAL, limit: in
         if data.get("error"):
             return pd.DataFrame()
         result = data.get("result", {})
-        # La primera clave es el par, la segunda es 'last'
         pair_key = next((k for k in result.keys() if k != "last"), None)
         if not pair_key:
             return pd.DataFrame()
         rows = result[pair_key]
         if not rows:
             return pd.DataFrame()
-        # Kraken devuelve: [time, open, high, low, close, vwap, volume, count]
         df = pd.DataFrame(rows, columns=[
             "timestamp", "open", "high", "low", "close",
             "vwap", "volume", "count"
@@ -159,7 +151,6 @@ def fetch_klines_kraken(symbol: str, interval: str = DEFAULT_INTERVAL, limit: in
 # ---------------------------------------------------------------------------
 @st.cache_data(ttl=30)
 def fetch_klines(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int = DEFAULT_LIMIT) -> pd.DataFrame:
-    """Intenta OKX; si falla, usa Kraken."""
     df = fetch_klines_okx(symbol, interval, limit)
     if not df.empty and len(df) >= 50:
         return df
@@ -170,24 +161,35 @@ def fetch_klines(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int = DEF
 
 
 # ---------------------------------------------------------------------------
-# Indicadores técnicos (implementación manual)
+# Indicadores técnicos — aceptan Series o ndarray
 # ---------------------------------------------------------------------------
-def rma(series, period):
-    arr = series.astype(float).values
+def _as_array(x) -> np.ndarray:
+    """Convierte Series, lista o ndarray a ndarray 1D de floats."""
+    if isinstance(x, pd.Series):
+        return x.astype(float).to_numpy()
+    arr = np.asarray(x, dtype=float)
+    if arr.ndim > 1:
+        arr = arr.flatten()
+    return arr
+
+
+def rma(values, period: int) -> np.ndarray:
+    """Wilder Moving Average sobre array 1D."""
+    arr = _as_array(values)
     out = np.full(len(arr), np.nan)
     if len(arr) < period:
-        return pd.Series(out)
+        return out
     alpha = 1.0 / period
     out[period - 1] = np.mean(arr[:period])
     for i in range(period, len(arr)):
         out[i] = alpha * arr[i] + (1 - alpha) * out[i - 1]
-    return pd.Series(out)
+    return out
 
 
-def atr(df, period=14):
-    high = df["high"].astype(float).values
-    low = df["low"].astype(float).values
-    close = df["close"].astype(float).values
+def atr(df: pd.DataFrame, period: int = 14) -> np.ndarray:
+    high = _as_array(df["high"])
+    low = _as_array(df["low"])
+    close = _as_array(df["close"])
     prev_close = np.roll(close, 1)
     prev_close[0] = close[0]
     tr = np.maximum.reduce([
@@ -195,35 +197,38 @@ def atr(df, period=14):
         np.abs(high - prev_close),
         np.abs(low - prev_close),
     ])
-    return rma(pd.Series(tr), period).values
+    return rma(tr, period)
 
 
-def rsi(close, period=14):
-    arr = close.astype(float).values
+def rsi(close, period: int = 14) -> np.ndarray:
+    """RSI Wilder. Acepta Series o ndarray."""
+    arr = _as_array(close)
     delta = np.diff(arr, prepend=arr[0])
     gain = np.where(delta > 0, delta, 0.0)
     loss = np.where(delta < 0, -delta, 0.0)
-    avg_gain = rma(pd.Series(gain), period).values
-    avg_loss = rma(pd.Series(loss), period).values
-    rs = avg_gain / np.where(avg_loss > 0, avg_loss, np.nan)
-    out = 100.0 - 100.0 / (1.0 + rs)
+    avg_gain = rma(gain, period)
+    avg_loss = rma(loss, period)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rs = avg_gain / np.where(avg_loss > 0, avg_loss, np.nan)
+        out = 100.0 - 100.0 / (1.0 + rs)
     out[~np.isfinite(out)] = 100.0
     return out
 
 
-def macd_hist(close, fast=12, slow=26, signal=9):
-    s = close.astype(float)
+def macd_hist(close, fast: int = 12, slow: int = 26, signal: int = 9) -> np.ndarray:
+    arr = _as_array(close)
+    s = pd.Series(arr)
     macd_line = s.ewm(span=fast, adjust=False).mean() - s.ewm(span=slow, adjust=False).mean()
     signal_line = macd_line.ewm(span=signal, adjust=False).mean()
-    return (macd_line - signal_line).values
+    return (macd_line - signal_line).to_numpy()
 
 
-def compute_adx(df, period=14):
+def compute_adx(df: pd.DataFrame, period: int = 14) -> float:
     if df is None or len(df) < period * 2:
         return 0.0
-    high = df["high"].astype(float).values
-    low = df["low"].astype(float).values
-    close = df["close"].astype(float).values
+    high = _as_array(df["high"])
+    low = _as_array(df["low"])
+    close = _as_array(df["close"])
     up = np.diff(high, prepend=high[0])
     down = -np.diff(low, prepend=low[0])
     plus_dm = np.where((up > down) & (up > 0), up, 0.0)
@@ -235,19 +240,20 @@ def compute_adx(df, period=14):
         np.abs(high - prev_close),
         np.abs(low - prev_close),
     ])
-    atr_ = rma(pd.Series(tr), period).values
-    plus_di = 100.0 * rma(pd.Series(plus_dm), period).values / np.where(atr_ > 0, atr_, np.nan)
-    minus_di = 100.0 * rma(pd.Series(minus_dm), period).values / np.where(atr_ > 0, atr_, np.nan)
-    dx = 100.0 * np.abs(plus_di - minus_di) / np.where((plus_di + minus_di) > 0, (plus_di + minus_di), np.nan)
-    adx = rma(pd.Series(dx), period).values
+    atr_ = rma(tr, period)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        plus_di = 100.0 * rma(plus_dm, period) / np.where(atr_ > 0, atr_, np.nan)
+        minus_di = 100.0 * rma(minus_dm, period) / np.where(atr_ > 0, atr_, np.nan)
+        dx = 100.0 * np.abs(plus_di - minus_di) / np.where((plus_di + minus_di) > 0, (plus_di + minus_di), np.nan)
+    adx = rma(dx, period)
     return float(adx[-1]) if np.isfinite(adx[-1]) else 0.0
 
 
 # ---------------------------------------------------------------------------
 # DOG Indicator (coeficientes congelados)
 # ---------------------------------------------------------------------------
-def _to_score(series):
-    s = pd.Series(series)
+def _to_score(series) -> pd.Series:
+    s = pd.Series(_as_array(series))
     rank = s.rolling(100, min_periods=20).apply(
         lambda x: (x < x.iloc[-1]).mean() * 100.0, raw=False
     )
@@ -261,19 +267,19 @@ def compute_dog_score(df: pd.DataFrame):
         return z, np.full(n, np.nan, dtype=np.float32), {}
 
     d = df.copy().reset_index(drop=True)
-    close = d["close"].astype(float).values
-    high = d["high"].astype(float).values
-    low = d["low"].astype(float).values
-    open_ = d["open"].astype(float).values
-    vol = d["volume"].astype(float).values
+    close = _as_array(d["close"])
+    high = _as_array(d["high"])
+    low = _as_array(d["low"])
+    open_ = _as_array(d["open"])
+    vol = _as_array(d["volume"])
 
     atr_series = atr(d, 14)
-    rsi_series = rsi(close, 14)
+    rsi_series = rsi(close, 14)  # ← recibe ndarray, ya no falla
 
-    e9 = d["close"].ewm(span=9, adjust=False).mean().values
-    e21 = d["close"].ewm(span=21, adjust=False).mean().values
-    e50 = d["close"].ewm(span=50, adjust=False).mean().values
-    mh = macd_hist(d["close"])
+    e9 = pd.Series(close).ewm(span=9, adjust=False).mean().to_numpy()
+    e21 = pd.Series(close).ewm(span=21, adjust=False).mean().to_numpy()
+    e50 = pd.Series(close).ewm(span=50, adjust=False).mean().to_numpy()
+    mh = macd_hist(close)
 
     atr_safe = np.where(np.isfinite(atr_series) & (atr_series > 0), atr_series, np.nan)
 
@@ -294,32 +300,32 @@ def compute_dog_score(df: pd.DataFrame):
     trend = -(e9 - e21) / atr_safe - 0.5 * (close - e50) / atr_safe
     trend = np.nan_to_num(trend, nan=0.0, posinf=0.0, neginf=0.0)
 
-    vol_ma = pd.Series(vol).rolling(20, min_periods=10).mean().values
+    vol_ma = pd.Series(vol).rolling(20, min_periods=10).mean().to_numpy()
     bull = np.where(close > open_, vol, 0.0)
     bear = np.where(close < open_, vol, 0.0)
-    bull_ma = pd.Series(bull).rolling(20, min_periods=10).mean().values
-    bear_ma = pd.Series(bear).rolling(20, min_periods=10).mean().values
+    bull_ma = pd.Series(bull).rolling(20, min_periods=10).mean().to_numpy()
+    bear_ma = pd.Series(bear).rolling(20, min_periods=10).mean().to_numpy()
     volume_comp = (bull_ma - bear_ma) / np.where(vol_ma > 0, vol_ma, 1e-9)
     volume_comp = np.nan_to_num(volume_comp, nan=0.0, posinf=0.0, neginf=0.0)
 
-    rh = pd.Series(high).rolling(50, min_periods=25).max().values
+    rh = pd.Series(high).rolling(50, min_periods=25).max().to_numpy()
     weakness = 20 * (close - rh) / np.where(rh > 0, rh, 1e-9)
     weakness = np.nan_to_num(weakness, nan=0.0, posinf=0.0, neginf=0.0)
 
     broke_low = (close < np.roll(low, 1)).astype(float)
     broke_low[0] = 0.0
-    vwap_n = pd.Series(close * vol).rolling(20, min_periods=10).sum().values
-    vwap_d = pd.Series(vol).rolling(20, min_periods=10).sum().values
+    vwap_n = pd.Series(close * vol).rolling(20, min_periods=10).sum().to_numpy()
+    vwap_d = pd.Series(vol).rolling(20, min_periods=10).sum().to_numpy()
     vwap = vwap_n / np.where(vwap_d > 0, vwap_d, np.nan)
     below_vwap = (close < vwap).astype(float)
     below_e21 = (close < e21).astype(float)
     structure = np.nan_to_num((broke_low + below_vwap + below_e21) / 3.0, nan=0.0, posinf=0.0, neginf=0.0)
 
-    sc_m = _to_score(momentum).values
-    sc_t = _to_score(trend).values
-    sc_v = _to_score(volume_comp).values
-    sc_w = _to_score(weakness).values
-    sc_s = _to_score(structure).values
+    sc_m = _to_score(momentum).to_numpy()
+    sc_t = _to_score(trend).to_numpy()
+    sc_v = _to_score(volume_comp).to_numpy()
+    sc_w = _to_score(weakness).to_numpy()
+    sc_s = _to_score(structure).to_numpy()
 
     score = 0.2 * sc_m + 0.2 * sc_t + 0.2 * sc_v + 0.2 * sc_w + 0.2 * sc_s
     return score, atr_series, {
@@ -386,7 +392,6 @@ def build_ranking(profile: dict, interval: str) -> pd.DataFrame:
         adx = compute_adx(df, period=14)
         act = compute_activation_score(asset, score, DEFAULT_THRESHOLD, adx)
 
-        # Detectar fuente usada (OKX si el DF tiene datos y la primera llamada funcionó)
         fuente = "OKX" if not fetch_klines_okx(sym, interval, 50).empty else "Kraken"
 
         rows.append({
@@ -419,13 +424,13 @@ def build_ranking(profile: dict, interval: str) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 # Gráfico
 # ---------------------------------------------------------------------------
-def plot_asset(df: pd.DataFrame, score: np.ndarray, symbol: str) -> go.Figure:
+def plot_asset(df: pd.DataFrame, score: np.ndarray, symbol: str, interval: str) -> go.Figure:
     fig = make_subplots(
         rows=3, cols=1,
         shared_xaxes=True,
         vertical_spacing=0.05,
         row_heights=[0.5, 0.25, 0.25],
-        subplot_titles=(f"{symbol} — Velas", "DOG Score", "RSI"),
+        subplot_titles=(f"{symbol} — Velas {interval}", "DOG Score", "RSI"),
     )
 
     fig.add_trace(
@@ -463,7 +468,8 @@ st.title("⚡ Wagner Scanner V2 — Ranking por Activation Score")
 st.caption(
     "Ranking de TODOS los activos por **Activation Score** (qué tan caliente está "
     "para short), calculado en vivo con el DOG Indicator. "
-    "Velas desde **OKX** (principal) y **Kraken** (fallback). Sin Binance."
+    "Velas desde **OKX** (principal) y **Kraken** (fallback). Sin Binance. "
+    "Timeframes 3m y 2h solo con OKX (Kraken no los soporta)."
 )
 
 if not PROFILE_PATH.exists():
@@ -478,9 +484,16 @@ if not symbols:
 
 interval = st.selectbox(
     "Timeframe para el análisis técnico en vivo",
-    options=["5m", "15m", "30m", "1h", "2h", "4h"],
-    index=1,
+    options=["1m", "3m", "5m", "15m", "30m", "1h", "2h", "4h"],
+    index=2,  # default 5m
 )
+
+if interval in ("3m", "2h"):
+    st.info(
+        f"ℹ️ **{interval}** solo está disponible en **OKX** "
+        "(Kraken no soporta ese intervalo). Si OKX falla para un activo, "
+        "quedará como 'sin datos'."
+    )
 
 df_rank = build_ranking(profile, interval)
 if df_rank.empty:
@@ -518,9 +531,12 @@ if selected:
     if not df.empty and len(df) >= 100:
         score, _, _ = compute_dog_score(df)
         adx = compute_adx(df, period=14)
-        fig = plot_asset(df, score, selected)
+        fig = plot_asset(df, score, selected, interval)
         st.plotly_chart(fig, use_container_width=True)
         st.metric("DOG Score actual", f"{score[-1]:.2f}")
         st.metric("ADX", f"{adx:.1f}")
     else:
-        st.warning("Datos insuficientes para este activo.")
+        st.warning(
+            f"Datos insuficientes para **{selected}** en {interval}. "
+            "Prueba otro timeframe o revisa si el par existe en OKX/Kraken."
+        )
