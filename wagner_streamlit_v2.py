@@ -3,12 +3,11 @@
 """
 wagner_streamlit_v2.py — Ranking en vivo por Activation Score (DOG Indicator).
 
-- Descarga velas en vivo de Binance para cada activo del perfil.
-- Calcula el DOG Indicator (análisis técnico con coeficientes congelados
-  del backtester WagnerJunkToys2.py).
-- Calcula el Activation Score (qué tan caliente está el activo para short).
+Fuentes de velas: OKX (principal) y Kraken (fallback). Sin Binance.
+- Descarga velas en vivo para cada activo del perfil.
+- Calcula el DOG Indicator (coeficientes congelados del backtester).
+- Calcula el Activation Score (qué tan caliente está para short).
 - Rankea TODOS los activos por Activation Score (descendente).
-- Muestra gráfico de velas con indicadores y evolución del DOG score.
 """
 
 import json
@@ -34,14 +33,30 @@ st.set_page_config(
 BASE_DIR = Path(__file__).resolve().parent
 PROFILE_PATH = BASE_DIR / "results" / "scanner_profile.json"
 
-BINANCE_KLINES_URL = "https://api.binance.com/api/v3/klines"
+# OKX
+OKX_CANDLES_URL = "https://www.okx.com/api/v5/market/candles"
+OKX_HISTORY_URL = "https://www.okx.com/api/v5/market/history-candles"
+
+# Kraken
+KRAKEN_OHLC_URL = "https://api.kraken.com/0/public/OHLC"
+
 DEFAULT_INTERVAL = "15m"
 DEFAULT_LIMIT = 200
-
-# Threshold global para el DOG score (usado en activation score)
 DEFAULT_THRESHOLD = 25.0
 
 DOW_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+# Mapeo de intervalos a OKX bar
+OKX_BAR_MAP = {
+    "1m": "1m", "3m": "3m", "5m": "5m", "15m": "15m", "30m": "30m",
+    "1h": "1H", "2h": "2H", "4h": "4H", "1d": "1D",
+}
+
+# Mapeo de intervalos a Kraken interval (minutos)
+KRAKEN_INTERVAL_MAP = {
+    "1m": 1, "5m": 5, "15m": 15, "30m": 30,
+    "1h": 60, "2h": 120, "4h": 240, "1d": 1440,
+}
 
 
 # ---------------------------------------------------------------------------
@@ -58,32 +73,104 @@ def get_symbols(profile: dict) -> list:
 
 
 # ---------------------------------------------------------------------------
-# Descarga de velas (Binance)
+# Descarga de velas — OKX (principal)
 # ---------------------------------------------------------------------------
+def _okx_inst_id(symbol: str) -> str:
+    """Convierte 'DASH' → 'DASH-USDT'."""
+    return f"{symbol}-USDT"
+
+
 @st.cache_data(ttl=30)
-def fetch_klines(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int = DEFAULT_LIMIT) -> pd.DataFrame:
-    pair = f"{symbol}USDT"
-    params = {"symbol": pair, "interval": interval, "limit": limit}
+def fetch_klines_okx(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int = DEFAULT_LIMIT) -> pd.DataFrame:
+    """Descarga velas de OKX spot. Devuelve DataFrame con columnas estándar."""
+    inst_id = _okx_inst_id(symbol)
+    bar = OKX_BAR_MAP.get(interval, "15m")
+    params = {"instId": inst_id, "bar": bar, "limit": str(min(limit, 300))}
     try:
-        resp = requests.get(BINANCE_KLINES_URL, params=params, timeout=10)
+        resp = requests.get(OKX_CANDLES_URL, params=params, timeout=10)
         resp.raise_for_status()
         data = resp.json()
-        df = pd.DataFrame(data, columns=[
-            "timestamp", "open", "high", "low", "close", "volume",
-            "close_time", "quote_asset_volume", "number_of_trades",
-            "taker_buy_base_asset_volume", "taker_buy_quote_asset_volume", "ignore"
+        if data.get("code") != "0":
+            return pd.DataFrame()
+        rows = data.get("data", [])
+        if not rows:
+            return pd.DataFrame()
+        # OKX devuelve: [ts, o, h, l, c, vol, volCcy, volCcyQuote, confirm]
+        df = pd.DataFrame(rows, columns=[
+            "timestamp", "open", "high", "low", "close",
+            "volume", "volCcy", "volCcyQuote", "confirm"
         ])
-        df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
+        df["timestamp"] = pd.to_datetime(df["timestamp"].astype(float), unit="ms")
         for col in ["open", "high", "low", "close", "volume"]:
             df[col] = pd.to_numeric(df[col])
-        return df
-    except Exception as e:
-        st.warning(f"No se pudieron obtener velas para {pair}: {e}")
+        df = df.sort_values("timestamp").reset_index(drop=True)
+        return df[["timestamp", "open", "high", "low", "close", "volume"]]
+    except Exception:
         return pd.DataFrame()
 
 
 # ---------------------------------------------------------------------------
-# Indicadores técnicos (implementación manual, sin dependencias externas)
+# Descarga de velas — Kraken (fallback)
+# ---------------------------------------------------------------------------
+def _kraken_pair(symbol: str) -> str:
+    """Convierte 'DASH' → 'DASHUSD' (Kraken usa XBT para BTC, pero USDT pairs suelen funcionar)."""
+    # Kraken usa XBT para Bitcoin; el resto suele ser SYMBOLUSD
+    if symbol.upper() == "BTC":
+        return "XBTUSD"
+    return f"{symbol}USD"
+
+
+@st.cache_data(ttl=30)
+def fetch_klines_kraken(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int = DEFAULT_LIMIT) -> pd.DataFrame:
+    """Descarga velas de Kraken. Devuelve DataFrame con columnas estándar."""
+    pair = _kraken_pair(symbol)
+    kraken_interval = KRAKEN_INTERVAL_MAP.get(interval, 15)
+    params = {"pair": pair, "interval": kraken_interval}
+    try:
+        resp = requests.get(KRAKEN_OHLC_URL, params=params, timeout=10)
+        resp.raise_for_status()
+        data = resp.json()
+        if data.get("error"):
+            return pd.DataFrame()
+        result = data.get("result", {})
+        # La primera clave es el par, la segunda es 'last'
+        pair_key = next((k for k in result.keys() if k != "last"), None)
+        if not pair_key:
+            return pd.DataFrame()
+        rows = result[pair_key]
+        if not rows:
+            return pd.DataFrame()
+        # Kraken devuelve: [time, open, high, low, close, vwap, volume, count]
+        df = pd.DataFrame(rows, columns=[
+            "timestamp", "open", "high", "low", "close",
+            "vwap", "volume", "count"
+        ])
+        df["timestamp"] = pd.to_datetime(df["timestamp"].astype(float), unit="s")
+        for col in ["open", "high", "low", "close", "volume"]:
+            df[col] = pd.to_numeric(df[col])
+        df = df.sort_values("timestamp").reset_index(drop=True)
+        return df[["timestamp", "open", "high", "low", "close", "volume"]]
+    except Exception:
+        return pd.DataFrame()
+
+
+# ---------------------------------------------------------------------------
+# Descarga unificada: OKX primero, Kraken fallback
+# ---------------------------------------------------------------------------
+@st.cache_data(ttl=30)
+def fetch_klines(symbol: str, interval: str = DEFAULT_INTERVAL, limit: int = DEFAULT_LIMIT) -> pd.DataFrame:
+    """Intenta OKX; si falla, usa Kraken."""
+    df = fetch_klines_okx(symbol, interval, limit)
+    if not df.empty and len(df) >= 50:
+        return df
+    df = fetch_klines_kraken(symbol, interval, limit)
+    if not df.empty and len(df) >= 50:
+        return df
+    return pd.DataFrame()
+
+
+# ---------------------------------------------------------------------------
+# Indicadores técnicos (implementación manual)
 # ---------------------------------------------------------------------------
 def rma(series, period):
     arr = series.astype(float).values
@@ -132,7 +219,6 @@ def macd_hist(close, fast=12, slow=26, signal=9):
 
 
 def compute_adx(df, period=14):
-    """ADX de Wilder (0-100). ADX>25=tendencia, ADX<20=rango."""
     if df is None or len(df) < period * 2:
         return 0.0
     high = df["high"].astype(float).values
@@ -158,10 +244,9 @@ def compute_adx(df, period=14):
 
 
 # ---------------------------------------------------------------------------
-# DOG Indicator (coeficientes congelados de WagnerJunkToys2.py)
+# DOG Indicator (coeficientes congelados)
 # ---------------------------------------------------------------------------
 def _to_score(series):
-    """Normaliza una serie a 0-100 usando percentiles rodantes."""
     s = pd.Series(series)
     rank = s.rolling(100, min_periods=20).apply(
         lambda x: (x < x.iloc[-1]).mean() * 100.0, raw=False
@@ -170,7 +255,6 @@ def _to_score(series):
 
 
 def compute_dog_score(df: pd.DataFrame):
-    """DOG Indicator scoring — EXACT frozen coefficients."""
     n = len(df)
     if n < 100:
         z = np.full(n, 50.0, dtype=np.float32)
@@ -207,10 +291,7 @@ def compute_dog_score(df: pd.DataFrame):
     )
     momentum = np.nan_to_num(momentum, nan=0.0, posinf=0.0, neginf=0.0)
 
-    trend = (
-        -(e9 - e21) / atr_safe
-        - 0.5 * (close - e50) / atr_safe
-    )
+    trend = -(e9 - e21) / atr_safe - 0.5 * (close - e50) / atr_safe
     trend = np.nan_to_num(trend, nan=0.0, posinf=0.0, neginf=0.0)
 
     vol_ma = pd.Series(vol).rolling(20, min_periods=10).mean().values
@@ -248,10 +329,9 @@ def compute_dog_score(df: pd.DataFrame):
 
 
 # ---------------------------------------------------------------------------
-# Activation Score (lógica de wagner_scanner_v2.py)
+# Activation Score
 # ---------------------------------------------------------------------------
 def compute_activation_score(asset, score_arr, threshold, adx):
-    """P(activation soon) ∈ [0,1]."""
     cur = float(score_arr[-1])
     dist = cur - threshold
     prox = 1.0 if dist <= 0 else max(0.0, 1.0 - dist / 15.0)
@@ -275,31 +355,39 @@ def compute_activation_score(asset, score_arr, threshold, adx):
 
 
 # ---------------------------------------------------------------------------
-# Construcción del ranking
+# Ranking
 # ---------------------------------------------------------------------------
 def build_ranking(profile: dict, interval: str) -> pd.DataFrame:
     symbols = get_symbols(profile)
     rows = []
-    progress = st.progress(0, text="Analizando activos en vivo...")
+    progress = st.progress(0, text="Analizando activos en vivo (OKX/Kraken)...")
     total = len(symbols)
 
     for i, sym in enumerate(symbols):
         df = fetch_klines(sym, interval=interval)
+        asset = profile["assets"][sym]
+
         if df.empty or len(df) < 100:
             rows.append({
-                "Symbol": sym, "Class": profile["assets"][sym].get("classification", "?"),
-                "Activation Score": 0.0, "DOG Score": 50.0, "ADX": 0.0,
-                "Quality": profile["assets"][sym].get("quality_index", 0.0),
-                "Predictability": profile["assets"][sym].get("predictability_index", 0.0),
-                "Red flags": "; ".join(profile["assets"][sym].get("red_flags", [])) or "—",
+                "Symbol": sym,
+                "Class": asset.get("classification", "?"),
+                "Activation Score": 0.0,
+                "DOG Score": 50.0,
+                "ADX": 0.0,
+                "Quality": asset.get("quality_index", 0.0),
+                "Predictability": asset.get("predictability_index", 0.0),
+                "Fuente": "sin datos",
+                "Red flags": "; ".join(asset.get("red_flags", [])) or "—",
             })
-            progress.progress((i + 1) / total, text=f"{sym} sin datos suficientes")
+            progress.progress((i + 1) / total, text=f"{sym} sin datos")
             continue
 
-        score, atr_arr, _ = compute_dog_score(df)
+        score, _, _ = compute_dog_score(df)
         adx = compute_adx(df, period=14)
-        asset = profile["assets"][sym]
         act = compute_activation_score(asset, score, DEFAULT_THRESHOLD, adx)
+
+        # Detectar fuente usada (OKX si el DF tiene datos y la primera llamada funcionó)
+        fuente = "OKX" if not fetch_klines_okx(sym, interval, 50).empty else "Kraken"
 
         rows.append({
             "Symbol": sym,
@@ -309,6 +397,7 @@ def build_ranking(profile: dict, interval: str) -> pd.DataFrame:
             "ADX": round(adx, 1),
             "Quality": asset.get("quality_index", 0.0),
             "Predictability": asset.get("predictability_index", 0.0),
+            "Fuente": fuente,
             "Red flags": "; ".join(asset.get("red_flags", [])) or "—",
         })
         progress.progress((i + 1) / total, text=f"Analizando {sym}...")
@@ -328,7 +417,7 @@ def build_ranking(profile: dict, interval: str) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
-# Gráfico de velas + DOG score
+# Gráfico
 # ---------------------------------------------------------------------------
 def plot_asset(df: pd.DataFrame, score: np.ndarray, symbol: str) -> go.Figure:
     fig = make_subplots(
@@ -336,7 +425,7 @@ def plot_asset(df: pd.DataFrame, score: np.ndarray, symbol: str) -> go.Figure:
         shared_xaxes=True,
         vertical_spacing=0.05,
         row_heights=[0.5, 0.25, 0.25],
-        subplot_titles=(f"{symbol}USDT — Velas", "DOG Score", "RSI / ADX"),
+        subplot_titles=(f"{symbol} — Velas", "DOG Score", "RSI"),
     )
 
     fig.add_trace(
@@ -373,8 +462,8 @@ def plot_asset(df: pd.DataFrame, score: np.ndarray, symbol: str) -> go.Figure:
 st.title("⚡ Wagner Scanner V2 — Ranking por Activation Score")
 st.caption(
     "Ranking de TODOS los activos por **Activation Score** (qué tan caliente está "
-    "para entrar en short), calculado en vivo con el DOG Indicator del backtester. "
-    "No se excluye ningún activo por clasificación."
+    "para short), calculado en vivo con el DOG Indicator. "
+    "Velas desde **OKX** (principal) y **Kraken** (fallback). Sin Binance."
 )
 
 if not PROFILE_PATH.exists():
